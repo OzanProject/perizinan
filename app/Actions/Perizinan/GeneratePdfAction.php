@@ -17,7 +17,7 @@ class GeneratePdfAction
         $preset = CetakPreset::where('dinas_id', $perizinan->dinas_id)
             ->where('is_active', true)->first();
 
-        $paperSize   = strtoupper($paperSize ?: ($perizinan->jenisPerizinan->paper_size ?: ($preset->paper_size ?? 'A4')));
+        $paperSize   = strtoupper($paperSize ?: ($perizinan->jenisPerizinan->paper_size ?: ($preset->paper_size ?? 'F4')));
         $orientation = strtolower($orientation ?: ($perizinan->jenisPerizinan->orientation ?: ($preset->orientation ?? 'portrait')));
 
         // === Opsi A: DOCX Template → HTML → PDF ===
@@ -222,7 +222,7 @@ class GeneratePdfAction
     private function streamPdf(string $html, string $paperSize, string $orientation, Perizinan $perizinan): mixed
     {
         $pdf = Pdf::loadHTML($html)
-            ->setPaper($this->getPaperDimensions($paperSize), $orientation)
+            ->setPaper(RenderHtmlAction::getPaperDimensionsPt($paperSize), $orientation)
             ->setOptions([
                 'isRemoteEnabled'      => true,
                 'isHtml5ParserEnabled' => true,
@@ -236,25 +236,6 @@ class GeneratePdfAction
         $filename = $this->generateStandardFilename($perizinan);
 
         return $pdf->stream($filename . '.pdf');
-    }
-
-    private function getPaperDimensions(string $paperSize): array
-    {
-        $sizes = [
-            'A4'     => ['w_mm' => 210.0, 'h_mm' => 297.0],
-            'F4'     => ['w_mm' => 215.0, 'h_mm' => 330.0],
-            'A3'     => ['w_mm' => 297.0, 'h_mm' => 420.0],
-            'LETTER' => ['w_mm' => 215.9, 'h_mm' => 279.4],
-        ];
-
-        $key  = strtoupper($paperSize);
-        $dims = $sizes[$key] ?? $sizes['A4'];
-
-        $mmToPt = 2.834645;
-        $w = $dims['w_mm'] * $mmToPt;
-        $h = $dims['h_mm'] * $mmToPt;
-
-        return [0, 0, min($w, $h), max($w, $h)];
     }
 
     private function generateStandardFilename(Perizinan $p): string

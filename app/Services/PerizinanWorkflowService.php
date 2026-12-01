@@ -29,6 +29,7 @@ class PerizinanWorkflowService
     }
 
     return DB::transaction(function () use ($perizinan, $fromStatus, $toStatus, $catatan) {
+      $logCatatan = $catatan;
       $perizinan->status = $toStatus->value;
       $perizinan->catatan_verifikator = $catatan;
 
@@ -36,6 +37,17 @@ class PerizinanWorkflowService
       if ($toStatus === PerizinanStatus::DISETUJUI) {
         $perizinan->approved_at = \Illuminate\Support\Carbon::now();
         $perizinan->nomor_surat = $this->nomorSuratService->generate($perizinan);
+      } elseif (
+        $fromStatus === PerizinanStatus::DISETUJUI &&
+        in_array($toStatus, [PerizinanStatus::DIAJUKAN, PerizinanStatus::PERBAIKAN], true)
+      ) {
+        $oldNomor = $perizinan->nomor_surat;
+        $perizinan->approved_at = null;
+        $perizinan->nomor_surat = null;
+
+        if ($oldNomor) {
+          $logCatatan = trim(($catatan ? $catatan . ' ' : '') . "(No. Surat dibatalkan: {$oldNomor})");
+        }
       } elseif ($toStatus === PerizinanStatus::SIAP_DIAMBIL) {
         $perizinan->ready_at = \Illuminate\Support\Carbon::now();
 
@@ -62,7 +74,7 @@ class PerizinanWorkflowService
         'from_status' => $fromStatus->value,
         'to_status' => $toStatus->value,
         'changed_by' => Auth::id(),
-        'catatan' => $catatan,
+        'catatan' => $logCatatan,
       ]);
 
       return $perizinan;
@@ -78,7 +90,12 @@ class PerizinanWorkflowService
       PerizinanStatus::DRAFT->value => [PerizinanStatus::DIAJUKAN->value],
       PerizinanStatus::DIAJUKAN->value => [PerizinanStatus::PERBAIKAN->value, PerizinanStatus::DISETUJUI->value, PerizinanStatus::SIAP_DIAMBIL->value, PerizinanStatus::DITOLAK->value],
       PerizinanStatus::PERBAIKAN->value => [PerizinanStatus::DIAJUKAN->value],
-      PerizinanStatus::DISETUJUI->value => [PerizinanStatus::SIAP_DIAMBIL->value, PerizinanStatus::SELESAI->value],
+      PerizinanStatus::DISETUJUI->value => [
+        PerizinanStatus::SIAP_DIAMBIL->value,
+        PerizinanStatus::SELESAI->value,
+        PerizinanStatus::DIAJUKAN->value,
+        PerizinanStatus::PERBAIKAN->value,
+      ],
       PerizinanStatus::SIAP_DIAMBIL->value => [PerizinanStatus::SELESAI->value],
       PerizinanStatus::SELESAI->value => [PerizinanStatus::SIAP_DIAMBIL->value],
     ];

@@ -3,8 +3,8 @@
 @section('title', 'Finalisasi Sertifikat')
 
 @php
-    // Prioritaskan jenis perizinan, jika kosong baru ambil dari preset
-    $paperSize = strtoupper($perizinan->jenisPerizinan->paper_size ?: ($activePreset->paper_size ?? 'A4'));
+    // Prioritaskan jenis perizinan, jika kosong baru ambil dari preset (default F4)
+    $paperSize = strtoupper($perizinan->jenisPerizinan->paper_size ?: ($activePreset->paper_size ?? 'F4'));
     $orientation = strtolower($perizinan->jenisPerizinan->orientation ?: ($activePreset->orientation ?? 'portrait'));
     
     $width = '210mm';

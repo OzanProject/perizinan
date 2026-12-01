@@ -228,7 +228,7 @@
                       @php
                         // Ukuran & orientasi diambil OTOMATIS dari Jenis Perizinan (sumber kebenaran tunggal)
                         // Fallback ke global preset jika jenis perizinan belum dikonfigurasi
-                        $finalSize   = strtoupper($perizinan->jenisPerizinan->paper_size ?? $activePreset->paper_size ?? 'A4');
+                        $finalSize   = strtoupper($perizinan->jenisPerizinan->paper_size ?? $activePreset->paper_size ?? 'F4');
                         $finalOrient = strtolower($perizinan->jenisPerizinan->orientation ?? $activePreset->orientation ?? 'portrait');
                         $isFromJP    = !empty($perizinan->jenisPerizinan->paper_size);
 

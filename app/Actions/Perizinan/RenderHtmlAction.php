@@ -31,8 +31,23 @@ class RenderHtmlAction
     // 3mm buffer — lebih aman dari 0.4 tanpa terlalu agresif.
     // Lihat juga: .print-page sekarang overflow:visible & max-height:none
     // agar DOMPDF tidak paksa page-break di tengah signature block.
-    private const SAFETY_BUFFER_MM_PDF  = 3.0;
+    private const SAFETY_BUFFER_MM_PDF  = 2.5;
     private const SAFETY_BUFFER_MM_HTML = 1.5;
+
+    /**
+     * Dimensi kertas dalam points untuk DomPDF (1 mm = 2.834645 pt).
+     */
+    public static function getPaperDimensionsPt(string $paperSize): array
+    {
+        $key  = strtoupper($paperSize);
+        $dims = self::PAPER_SIZES[$key] ?? self::PAPER_SIZES['F4'];
+
+        $mmToPt = 2.834645;
+        $w = $dims['w_mm'] * $mmToPt;
+        $h = $dims['h_mm'] * $mmToPt;
+
+        return [0, 0, min($w, $h), max($w, $h)];
+    }
 
     /* =====================================================================
      |  ENTRY POINT
@@ -53,11 +68,11 @@ class RenderHtmlAction
             ->where('is_active', true)
             ->first();
 
-        $paperSize = strtoupper($paperSize ?: ($perizinan->jenisPerizinan->paper_size ?: ($preset->paper_size ?? 'A4')));
+        $paperSize = strtoupper($paperSize ?: ($perizinan->jenisPerizinan->paper_size ?: ($preset->paper_size ?? 'F4')));
         $orientation = strtolower($orientation ?: ($perizinan->jenisPerizinan->orientation ?: ($preset->orientation ?? 'portrait')));
 
         if (!isset(self::PAPER_SIZES[$paperSize])) {
-            $paperSize = 'A4';
+            $paperSize = 'F4';
         }
 
         $snapshot = $perizinan->snapshot_html;
@@ -85,7 +100,7 @@ class RenderHtmlAction
     ): string {
         $html = $this->patchSnapshotOrientation($snapshot, $paperSize, $orientation, $preset, $forPdf);
 
-        $watermarkHtml = $this->buildWatermarkHtml($perizinan);
+        $watermarkHtml = $this->buildWatermarkHtml($perizinan, $paperSize, $orientation === 'landscape', $forPdf ? 'fixed' : 'absolute');
 
         return preg_replace('/(<div class="print-content">)/i', $watermarkHtml . '$1', $html);
     }
@@ -113,26 +128,29 @@ class RenderHtmlAction
             ? $this->getContentPadding($preset, $orientation)
             : ($isLandscape ? '1.5cm 2cm' : '1.5cm 1.5cm');
 
-        // Tinggi konten dihitung PRESISI dari ukuran kertas asli dikurangi padding aktual,
-        // bukan angka hardcode yang mengasumsikan padding tertentu. Buffer disesuaikan
-        // dengan engine render (DOMPDF untuk PDF, Chrome untuk preview/print HTML).
-        $contentHeight = $this->resolveContentHeight($paperSize, $isLandscape, $padding, $forPdf);
+        // Karena .print-page menggunakan box-sizing: border-box, padding sudah termasuk
+        // di dalam min-height. Untuk browser (!$forPdf), kunci lebar & tinggi fisik F4
+        // agar preview/print identik; untuk DOMPDF ($forPdf), gunakan min-height: 0 dan
+        // position: fixed pada QR/watermark agar tidak memicu halaman ke-2 kosong.
+        $pageHeightCss = $forPdf ? 'min-height: 0;' : ('min-height: ' . $this->resolvePageHeight($paperSize, $isLandscape, false) . ';');
+        $pageWidthCss  = $forPdf ? '' : ('width: ' . $this->resolvePageWidth($paperSize, $isLandscape) . ';');
+        $bodyHeightCss = $forPdf ? '' : ' height: 100%;';
+        $overlayPos    = $forPdf ? 'fixed' : 'absolute';
 
-        $pageCss       = $this->buildPageCss($paperSize, $orientation, $forPdf);
-        
-        // PENGECILAN FONT & LINE-HEIGHT KHUSUS PDF:
-        // Di Linux, font fallback DOMPDF lebih tinggi/lebar dari Windows.
+        $pageCss = $this->buildPageCss($paperSize, $orientation, $forPdf);
+
+        // Tipografi F4/Folio yang konsisten antara PDF dan Browser Preview/Print
         if ($forPdf) {
-            $fontSize   = $isLandscape ? '8.5pt' : '9.5pt';
-            $lineHeight = '1.05';
+            $fontSize   = $isLandscape ? '9pt' : '10pt';
+            $lineHeight = '1.12';
         } else {
             $fontSize   = $isLandscape ? '9.5pt' : '10.5pt';
             $lineHeight = '1.15';
         }
-        
-        $watermarkHtml = $this->buildWatermarkHtml($perizinan);
 
-        return $this->buildDocument($pageCss, $fontSize, $lineHeight, $contentHeight, $padding, $watermarkHtml, $body);
+        $watermarkHtml = $this->buildWatermarkHtml($perizinan, $paperSize, $isLandscape, $overlayPos);
+
+        return $this->buildDocument($pageCss, $fontSize, $lineHeight, $pageHeightCss, $pageWidthCss, $bodyHeightCss, $overlayPos, $padding, $watermarkHtml, $body);
     }
 
     /* =====================================================================
@@ -143,7 +161,10 @@ class RenderHtmlAction
         string $pageCss,
         string $fontSize,
         string $lineHeight,
-        string $contentHeight,
+        string $pageHeightCss,
+        string $pageWidthCss,
+        string $bodyHeightCss,
+        string $overlayPos,
         string $padding,
         string $watermarkHtml,
         string $body
@@ -156,7 +177,7 @@ class RenderHtmlAction
         ' . $pageCss . '
         * { box-sizing: border-box; }
         html, body {
-            margin: 0; padding: 0; width: 100%; height: 100%;
+            margin: 0; padding: 0; width: 100%;' . $bodyHeightCss . '
             font-family: "Times New Roman", Times, serif;
             font-size: ' . $fontSize . ' !important;
             line-height: ' . $lineHeight . '; color: #000; background: #fff;
@@ -165,31 +186,23 @@ class RenderHtmlAction
         }
 
         /* PENTING — jangan ubah pola ini:
-           Jangan gunakan width: 100% pada .print-page bersamaan dengan padding.
-           DOMPDF punya bug box-sizing: border-box yang membuat elemen meluber
-           keluar batas kertas ketika width eksplisit + padding dipakai bersamaan.
-           Karena .print-page adalah elemen block di dalam elemen BODY yang sudah
-           width:100%, ia otomatis mengambil lebar penuh halaman tanpa perlu
-           width eksplisit — sehingga bug tersebut tidak terpicu.
-
-           KENAPA max-height:none & overflow:visible?
-           max-height + overflow:hidden memaksa DOMPDF memotong layout tepat di batas
-           tinggi kotak, lalu memindahkan overflow ke halaman baru. Hasilnya:
-           signature/QR yang hanya selisih beberapa mm loncat ke halaman 2.
-           Dengan overflow:visible, DOMPDF mengikuti page-break alami (batas fisik kertas),
-           bukan batas kotak — sehingga selama total konten muat 1 halaman, tetap 1 halaman. */
+           Jangan gunakan width eksplisit pada .print-page di mode DOMPDF bersamaan
+           dengan padding. Untuk browser (!$forPdf), $pageWidthCss mengunci lebar
+           fisik kertas (mis. 215mm untuk F4) agar preview & print identik. */
         .print-page {
             position: relative;
-            min-height: ' . $contentHeight . ';
+            ' . $pageWidthCss . '
+            ' . $pageHeightCss . '
             max-height: none;
             padding: ' . $padding . ';
             overflow: visible;
             margin: 0 auto;
+            background: #fff;
             page-break-after: avoid;
             page-break-inside: avoid;
         }
         .print-content {
-            position: relative; z-index: 2; height: 100%;
+            position: relative; z-index: 2;
         }
 
         /* Tipografi & spacing dirapikan supaya konsisten di semua template */
@@ -201,7 +214,7 @@ class RenderHtmlAction
         figure.image img { display: inline-block !important; margin: 0 auto !important; max-width: 100%; height: auto; }
 
         p {
-            clear: both; margin-top: 0; margin-bottom: 3px;
+            clear: both; margin-top: 0; margin-bottom: 4px;
             text-align: justify; line-height: ' . $lineHeight . ' !important;
             orphans: 3; widows: 3;
         }
@@ -213,11 +226,11 @@ class RenderHtmlAction
         }
 
         table {
-            border-collapse: collapse; width: 100% !important; max-width: 100% !important;
+            border-collapse: collapse; width: 100%; max-width: 100% !important;
             margin-bottom: 4px; page-break-inside: avoid;
         }
         tr { page-break-inside: avoid !important; page-break-after: auto; }
-        td { vertical-align: top; padding: 1px 3px; border: none; word-wrap: break-word; }
+        td { vertical-align: top; padding: 1.5px 3px; border: none; word-wrap: break-word; }
 
         .signature-block {
             margin-top: 5px;
@@ -234,9 +247,9 @@ class RenderHtmlAction
         }
 
         .print-qr-floating {
-            position: absolute;
-            left: 5mm;
-            bottom: 5mm;
+            position: ' . $overlayPos . ';
+            left: 12mm;
+            bottom: 8mm;
             z-index: 30;
             width: 24mm;
             text-align: center;
@@ -283,11 +296,11 @@ class RenderHtmlAction
             return '@page { size: ' . $newSize . '; ' . trim($inner) . ' }';
         }, $html);
 
-        $contentHeight = $this->resolveContentHeight($paperSize, $isLandscape, $padding, $forPdf);
+        $pageHeight = $this->resolvePageHeight($paperSize, $isLandscape, $forPdf);
 
         $patched = preg_replace(
             '/\.print-page\s*\{[^}]*\}/i',
-            '.print-page { position: relative; min-height: ' . $contentHeight . '; max-height: ' . $contentHeight . '; padding: ' . $padding . '; overflow: hidden; margin: 0 auto; page-break-after: avoid; page-break-inside: avoid; }',
+            '.print-page { position: relative; min-height: ' . $pageHeight . '; padding: ' . $padding . '; overflow: visible; margin: 0 auto; page-break-after: avoid; page-break-inside: avoid; }',
             $patched
         );
 
@@ -312,28 +325,27 @@ class RenderHtmlAction
     }
 
     /**
-     * Tinggi konten dihitung PRESISI: tinggi kertas asli dikurangi padding
-     * atas & bawah yang SEBENARNYA dipakai, dikurangi buffer kecil untuk
-     * menghindari blank page ke-2 akibat pembulatan sub-pixel di DOMPDF.
-     *
-     * Ini menggantikan pendekatan lama yang mengurangi 1-2mm secara asal
-     * tanpa memperhitungkan padding aktual — itulah sumber ketidakpresisian
-     * saat preset margin custom dipakai.
+     * Tinggi halaman fisik kertas dikurangi safety buffer kecil.
+     * Karena .print-page memakai box-sizing: border-box, padding sudah termasuk
+     * di dalam min-height sehingga tidak perlu dikurangi lagi.
      */
-    private function resolveContentHeight(string $paperSize, bool $isLandscape, string $padding, bool $forPdf = true): string
+    private function resolvePageHeight(string $paperSize, bool $isLandscape, bool $forPdf = true): string
     {
-        $size = self::PAPER_SIZES[$paperSize] ?? self::PAPER_SIZES['A4'];
+        $size = self::PAPER_SIZES[$paperSize] ?? self::PAPER_SIZES['F4'];
         $paperHeightMm = $isLandscape ? $size['w_mm'] : $size['h_mm'];
 
-        [$topMm, , $bottomMm,] = $this->parsePaddingToMm($padding);
-
         $buffer = $forPdf ? self::SAFETY_BUFFER_MM_PDF : self::SAFETY_BUFFER_MM_HTML;
-        $height = $paperHeightMm - $topMm - $bottomMm - $buffer;
-
-        // Jaga-jaga: jangan sampai negatif/terlalu kecil kalau padding sangat besar
-        $height = max($height, 20.0);
+        $height = max($paperHeightMm - $buffer, 20.0);
 
         return number_format($height, 2, '.', '') . 'mm';
+    }
+
+    private function resolvePageWidth(string $paperSize, bool $isLandscape): string
+    {
+        $size = self::PAPER_SIZES[$paperSize] ?? self::PAPER_SIZES['F4'];
+        $paperWidthMm = $isLandscape ? $size['h_mm'] : $size['w_mm'];
+
+        return number_format($paperWidthMm, 2, '.', '') . 'mm';
     }
 
     /**
@@ -402,7 +414,7 @@ class RenderHtmlAction
      |  WATERMARK
      |===================================================================== */
 
-    private function buildWatermarkHtml(Perizinan $p): string
+    private function buildWatermarkHtml(Perizinan $p, string $paperSize = 'F4', bool $isLandscape = false, string $overlayPos = 'absolute'): string
     {
         $dinas = $p->dinas;
 
@@ -411,19 +423,31 @@ class RenderHtmlAction
         }
 
         $html = '';
-        $html .= $this->buildBorderWatermark($dinas, $p->jenisPerizinan);
-        $html .= $this->buildCenterWatermark($dinas);
+        $html .= $this->buildBorderWatermark($dinas, $p->jenisPerizinan, $overlayPos);
+        $html .= $this->buildCenterWatermark($dinas, $p->jenisPerizinan, $paperSize, $isLandscape, $overlayPos);
 
         return $html;
     }
 
-    private function buildBorderWatermark($dinas, $jenisPerizinan): string
+    private function buildBorderWatermark($dinas, $jenisPerizinan, string $overlayPos = 'absolute'): string
     {
         if (!(($dinas->watermark_enabled ?? true) && ($jenisPerizinan->use_border ?? false))) {
             return '';
         }
 
-        $borderSrc = $this->imageToBase64($dinas->watermark_border_img);
+        $borderType = $jenisPerizinan->border_type ?? null;
+        $namaIzin   = strtolower($jenisPerizinan->nama ?? '');
+
+        $borderPath = match (true) {
+            $borderType === 'paud' => $dinas->watermark_border_paud_img ?: 'images/bingkai-paud.jpg',
+            in_array($borderType, ['lkp', 'pkbm']) => 'images/bingkai-pkbm.jpg',
+            $borderType === 'default' => $dinas->watermark_border_img ?: 'images/default-border.png',
+            str_contains($namaIzin, 'paud') || str_contains($namaIzin, 'tk') => $dinas->watermark_border_paud_img ?: 'images/bingkai-paud.jpg',
+            str_contains($namaIzin, 'pkbm') => 'images/bingkai-pkbm.jpg',
+            default => $dinas->watermark_border_img ?: null,
+        };
+
+        $borderSrc = $this->imageToBase64($borderPath);
 
         if (!$borderSrc) {
             return '';
@@ -432,14 +456,15 @@ class RenderHtmlAction
         $opacity = number_format(max(0, min(1, $dinas->watermark_border_opacity ?? 0.9)), 2);
 
         return '
-                <div style="position:absolute;top:0;left:0;right:0;bottom:0;opacity:' . $opacity . ';z-index:0;pointer-events:none;-webkit-print-color-adjust:exact;print-color-adjust:exact;">
+                <div style="position:' . $overlayPos . ';top:0;left:0;right:0;bottom:0;opacity:' . $opacity . ';z-index:0;pointer-events:none;-webkit-print-color-adjust:exact;print-color-adjust:exact;">
                     <img src="' . $borderSrc . '" style="width:100%;height:100%;" alt="">
                 </div>';
     }
 
-    private function buildCenterWatermark($dinas): string
+    private function buildCenterWatermark($dinas, $jenisPerizinan, string $paperSize = 'F4', bool $isLandscape = false, string $overlayPos = 'absolute'): string
     {
-        if (!($dinas->watermark_enabled ?? true)) {
+        $useWatermark = $jenisPerizinan->use_watermark ?? true;
+        if (!($dinas->watermark_enabled ?? true) || !$useWatermark) {
             return '';
         }
 
@@ -450,10 +475,14 @@ class RenderHtmlAction
         }
 
         $opacity = number_format(max(0, min(1, $dinas->watermark_opacity ?? 0.07)), 2);
+        $size = self::PAPER_SIZES[$paperSize] ?? self::PAPER_SIZES['F4'];
+        $paperHeightMm = $isLandscape ? $size['w_mm'] : $size['h_mm'];
+        $wmBoxMm = 140.0;
+        $topMm = number_format(max(($paperHeightMm - $wmBoxMm) / 2, 10.0), 1, '.', '');
 
         return '
-                <div style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:180mm;height:180mm;opacity:' . $opacity . ';z-index:1;pointer-events:none;-webkit-print-color-adjust:exact;print-color-adjust:exact;">
-                    <img src="' . $wmSrc . '" style="width:100%;height:100%;object-fit:contain;" alt="">
+                <div style="position:' . $overlayPos . ';top:' . $topMm . 'mm;left:0;right:0;text-align:center;opacity:' . $opacity . ';z-index:1;pointer-events:none;-webkit-print-color-adjust:exact;print-color-adjust:exact;">
+                    <img src="' . $wmSrc . '" style="width:' . $wmBoxMm . 'mm;height:' . $wmBoxMm . 'mm;object-fit:contain;" alt="">
                 </div>';
     }
 
@@ -463,13 +492,19 @@ class RenderHtmlAction
             return null;
         }
 
-        if (!Storage::disk('public')->exists($path)) {
-            return null;
+        if (Storage::disk('public')->exists($path)) {
+            $ext = pathinfo($path, PATHINFO_EXTENSION) ?: 'png';
+            $data = Storage::disk('public')->get($path);
+            return 'data:image/' . $ext . ';base64,' . base64_encode($data);
         }
 
-        $ext = pathinfo($path, PATHINFO_EXTENSION);
-        $data = Storage::disk('public')->get($path);
+        $publicFile = public_path($path);
+        if (file_exists($publicFile) && !is_dir($publicFile)) {
+            $ext = pathinfo($publicFile, PATHINFO_EXTENSION) ?: 'png';
+            $mime = in_array(strtolower($ext), ['jpg', 'jpeg']) ? 'jpeg' : $ext;
+            return 'data:image/' . $mime . ';base64,' . base64_encode(file_get_contents($publicFile));
+        }
 
-        return 'data:image/' . $ext . ';base64,' . base64_encode($data);
+        return null;
     }
 }

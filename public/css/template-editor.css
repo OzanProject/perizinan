@@ -8,9 +8,9 @@
     background: white;
     border: 1px solid #d3d3d3;
     padding: 1.5cm 1.5cm;
-    /* Adjust padding slightly for TinyMCE */
+    /* Samakan tipografi dasar dengan RenderHtmlAction agar editor & hasil cetak F4 selaras */
     font-family: 'Times New Roman', Times, serif;
-    font-size: 11pt;
+    font-size: 10.5pt;
     line-height: 1.15;
     color: black;
     overflow: visible;

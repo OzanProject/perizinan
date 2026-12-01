@@ -50,8 +50,8 @@
 
           <select class="form-control form-control-sm font-weight-bold text-dark mr-2" id="paper-size-selector"
             style="width: 150px;">
-            <option value="a4" {{ strtoupper($jenisPerizinan->paper_size ?? $activePreset->paper_size ?? 'A4') == 'A4' ? 'selected' : '' }}>A4 (21 x 29.7 cm)</option>
-            <option value="f4" {{ strtoupper($jenisPerizinan->paper_size ?? $activePreset->paper_size ?? 'A4') == 'F4' ? 'selected' : '' }}>F4 / Folio (21.5 x 33 cm)</option>
+            <option value="a4" {{ strtoupper($jenisPerizinan->paper_size ?? $activePreset->paper_size ?? 'F4') == 'A4' ? 'selected' : '' }}>A4 (21 x 29.7 cm)</option>
+            <option value="f4" {{ strtoupper($jenisPerizinan->paper_size ?? $activePreset->paper_size ?? 'F4') == 'F4' ? 'selected' : '' }}>F4 / Folio (21.5 x 33 cm)</option>
           </select>
 
           <select class="form-control form-control-sm font-weight-bold text-dark mr-3" id="paper-orientation"
@@ -96,7 +96,7 @@
             <input type="hidden" name="use_watermark" id="use-watermark-input"
               value="{{ $jenisPerizinan->use_watermark ? '1' : '0' }}">
             <input type="hidden" name="paper_size" id="paper-size-input"
-              value="{{ old('paper_size', $jenisPerizinan->paper_size ?? $activePreset->paper_size ?? 'A4') }}">
+              value="{{ old('paper_size', $jenisPerizinan->paper_size ?? $activePreset->paper_size ?? 'F4') }}">
             <input type="hidden" name="orientation" id="orientation-input"
               value="{{ old('orientation', $jenisPerizinan->orientation ?? $activePreset->orientation ?? 'portrait') }}">
             <input type="file" name="template_word" id="template_word" style="display: none;" accept=".docx" onchange="if(this.files.length) alert('File DOCX terpilih: ' + this.files[0].name + '. Jangan lupa klik Simpan!');">
@@ -134,7 +134,7 @@
                   <img src="{{ $watermarkUrl }}" style="width: 300px; height: auto; object-fit: contain;">
               </div>
 
-              <div id="editor-canvas" class="document-editor__editable paper-a4-portrait" contenteditable="true">
+              <div id="editor-canvas" class="document-editor__editable paper-f4-portrait" contenteditable="true">
                 {!! $jenisPerizinan->template_html ?? '<div style="text-align:center; padding-top:50px; color:#ccc;"><h2>Kanvas Kosong</h2><p>Klik tombol kuning "Pilih Layout" di atas untuk memulai desain secara otomatis.</p></div>' !!}
               </div>
             </div>

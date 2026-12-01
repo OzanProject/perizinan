@@ -248,8 +248,8 @@ const TemplateEditor = (function() {
             const sizeSelector = document.getElementById('paper-size-selector');
             const orientationSelector = document.getElementById('paper-orientation');
             
-            if (sizeSelector) sizeSelector.value = preset.paper_size || 'F4';
-            if (orientationSelector) orientationSelector.value = preset.orientation || 'portrait';
+            if (sizeSelector) sizeSelector.value = (preset.paper_size || 'F4').toLowerCase();
+            if (orientationSelector) orientationSelector.value = (preset.orientation || 'portrait').toLowerCase();
             updatePaperSize();
 
             const borderCb = document.getElementById('use-border-checkbox');

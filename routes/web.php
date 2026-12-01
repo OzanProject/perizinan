@@ -67,6 +67,7 @@ Route::middleware('auth')->group(function () {
         Route::get('/perizinan/{perizinan}/finalisasi', [\App\Http\Controllers\Backend\SuperAdmin\PerizinanController::class, 'showFinalisasi'])->name('perizinan.finalisasi');
         Route::post('/perizinan/{perizinan}/release', [\App\Http\Controllers\Backend\SuperAdmin\PerizinanController::class, 'release'])->name('perizinan.release');
         Route::post('perizinan/{perizinan}/approve', [App\Http\Controllers\Backend\SuperAdmin\PerizinanController::class, 'approve'])->name('perizinan.approve');
+        Route::post('perizinan/{perizinan}/cancel-approval', [App\Http\Controllers\Backend\SuperAdmin\PerizinanController::class, 'cancelApproval'])->name('perizinan.cancel_approval');
         Route::post('perizinan/{perizinan}/auto-release', [App\Http\Controllers\Backend\SuperAdmin\PerizinanController::class, 'autoRelease'])->name('perizinan.auto_release');
         Route::post('perizinan/{perizinan}/revision', [App\Http\Controllers\Backend\SuperAdmin\PerizinanController::class, 'needRevision'])->name('perizinan.revision');
         Route::post('perizinan/{perizinan}/reject', [App\Http\Controllers\Backend\SuperAdmin\PerizinanController::class, 'reject'])->name('perizinan.reject');

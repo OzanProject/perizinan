@@ -111,13 +111,21 @@
                           </div>
                         </div>
                       </td>
-                      <td class="align-middle text-muted">{{ $perizinan->jenisPerizinan->nama_jenis }}</td>
+                      <td class="align-middle text-muted">{{ $perizinan->jenisPerizinan->nama ?? '-' }}</td>
                       <td class="align-middle">{{ $perizinan->updated_at->format('d M Y') }}</td>
                       <td class="text-right align-middle px-4">
-                        <button type="button" onclick="confirmFinalisasi({{ $perizinan->id }})"
-                          class="btn btn-sm btn-success shadow-sm shadow-success font-weight-bold px-3">
-                          <i class="fas fa-certificate mr-1"></i> Generate Sertifikat
-                        </button>
+                        <div class="d-inline-flex align-items-center">
+                          <button type="button"
+                            onclick="openCancelApprovalModal({{ $perizinan->id }}, @json($perizinan->lembaga->nama_lembaga), @json($perizinan->nomor_surat))"
+                            class="btn btn-sm btn-outline-danger font-weight-bold px-3 mr-2"
+                            title="Batalkan Persetujuan">
+                            <i class="fas fa-undo-alt mr-1"></i> Batalkan
+                          </button>
+                          <button type="button" onclick="confirmFinalisasi({{ $perizinan->id }})"
+                            class="btn btn-sm btn-success shadow-sm shadow-success font-weight-bold px-3">
+                            <i class="fas fa-certificate mr-1"></i> Generate Sertifikat
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   @empty
@@ -136,11 +144,70 @@
       </div>
     </div>
   </div>
+
+  <!-- Modal Batalkan Persetujuan -->
+  <div class="modal fade" id="modalCancelApproval" tabindex="-1" role="dialog" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered" role="document">
+      <div class="modal-content shadow-lg border-0" style="border-radius: 15px;">
+        <div class="modal-header bg-danger text-white py-3">
+          <h5 class="modal-title font-weight-bold"><i class="fas fa-undo-alt mr-2"></i> Batalkan Persetujuan</h5>
+          <button type="button" class="close text-white" data-dismiss="modal" aria-label="Close">
+            <span aria-hidden="true">&times;</span>
+          </button>
+        </div>
+        <form id="formCancelApproval" method="POST">
+          @csrf
+          <div class="modal-body p-4">
+            <div class="alert alert-warning small border-warning mb-3">
+              <i class="fas fa-exclamation-triangle mr-1"></i>
+              Pembatalan persetujuan untuk <strong id="cancelLembagaName"></strong>
+              <span id="cancelNomorSuratInfo"></span> akan menghapus nomor surat sementara dan mencatat ke riwayat status.
+            </div>
+
+            <div class="form-group">
+              <label class="font-weight-bold text-muted small text-uppercase mb-2 d-block">Tujuan Status Setelah Dibatalkan</label>
+              <div class="custom-control custom-radio mb-2">
+                <input type="radio" id="antrianTargetDiajukan" name="target_status" value="diajukan" class="custom-control-input" checked>
+                <label class="custom-control-label font-weight-bold text-dark" for="antrianTargetDiajukan">
+                  Kembalikan ke Antrian Verifikasi (Diajukan)
+                </label>
+              </div>
+              <div class="custom-control custom-radio">
+                <input type="radio" id="antrianTargetPerbaikan" name="target_status" value="perbaikan" class="custom-control-input">
+                <label class="custom-control-label font-weight-bold text-dark" for="antrianTargetPerbaikan">
+                  Minta Perbaikan ke Lembaga (Perbaikan)
+                </label>
+              </div>
+            </div>
+
+            <div class="form-group mb-0">
+              <label class="font-weight-bold text-muted small text-uppercase mb-2">Alasan Pembatalan <span class="text-danger">*</span></label>
+              <textarea name="catatan" id="cancelCatatanInput" class="form-control bg-light" rows="4" required placeholder="Jelaskan kekeliruan atau alasan pembatalan persetujuan..."></textarea>
+            </div>
+          </div>
+          <div class="modal-footer bg-light px-4 border-0 py-3">
+            <button type="button" class="btn btn-light text-muted font-weight-bold px-4 border" data-dismiss="modal">Tutup</button>
+            <button type="submit" class="btn btn-danger px-4 font-weight-bold shadow-sm">Ya, Batalkan Persetujuan</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
 @endsection
 
 @push('scripts')
   <script src="//cdn.jsdelivr.net/npm/sweetalert2@11"></script>
   <script>
+    function openCancelApprovalModal(id, lembagaName, nomorSurat) {
+      const form = document.getElementById('formCancelApproval');
+      form.action = `/super-admin/perizinan/${id}/cancel-approval`;
+      document.getElementById('cancelLembagaName').textContent = lembagaName || 'Lembaga';
+      document.getElementById('cancelNomorSuratInfo').textContent = nomorSurat ? ` (No. Surat: ${nomorSurat})` : '';
+      document.getElementById('cancelCatatanInput').value = '';
+      document.getElementById('antrianTargetDiajukan').checked = true;
+      $('#modalCancelApproval').modal('show');
+    }
+
     function confirmFinalisasi(id) {
       Swal.fire({
         title: 'Finalisasi Sertifikat?',

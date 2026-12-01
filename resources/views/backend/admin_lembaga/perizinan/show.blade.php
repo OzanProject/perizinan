@@ -87,6 +87,14 @@
                                     <p class="mb-0 text-muted font-italic font-weight-bold">"{{ $latestAdminMsg->message }}"</p>
                                 </div>
                             </div>
+                        @elseif(!empty($perizinan->catatan_verifikator))
+                            <div class="media">
+                                <i class="fas fa-info-circle text-info mt-1 mr-3"></i>
+                                <div class="media-body">
+                                    <p class="mb-1 font-weight-bold">Catatan Verifikator:</p>
+                                    <p class="mb-0 text-muted font-italic font-weight-bold">"{{ $perizinan->catatan_verifikator }}"</p>
+                                </div>
+                            </div>
                         @else
                             <p class="text-muted small mb-0 font-italic text-center">Cek detail instruksi pada panel diskusi di
                                 bawah.</p>

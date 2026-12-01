@@ -76,6 +76,7 @@ class Perizinan extends Model
   public function jenisPerizinan(){ return $this->belongsTo(JenisPerizinan::class); }
   public function discussions()   { return $this->hasMany(PerizinanDiscussion::class); }
   public function dokumens()      { return $this->hasMany(Dokumen::class); }
+  public function statusLogs()    { return $this->hasMany(StatusLog::class); }
 
   // =========================================================================
   // ACCESSOR

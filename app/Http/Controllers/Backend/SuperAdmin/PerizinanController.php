@@ -90,7 +90,6 @@ class PerizinanController extends Controller
       DB::beginTransaction();
 
       $catatan = request('catatan', 'Disetujui oleh Dinas');
-      $perizinan->update(['approved_at' => now()]);
       $this->workflowService->transitionTo($perizinan, PerizinanStatus::DISETUJUI, $catatan);
 
       DB::commit();
@@ -99,6 +98,39 @@ class PerizinanController extends Controller
       DB::rollBack();
       Log::error('Gagal menyetujui perizinan: ' . $e->getMessage());
       return back()->with('error', 'Terjadi kesalahan sistem saat menyetujui perizinan.');
+    }
+  }
+
+  public function cancelApproval(Request $request, Perizinan $perizinan): RedirectResponse
+  {
+    if ($perizinan->status !== PerizinanStatus::DISETUJUI->value) {
+      return back()->with('warning', 'Hanya pengajuan dengan status Disetujui (sebelum sertifikat dirilis) yang persetujuannya dapat dibatalkan.');
+    }
+
+    $this->authorize('verify', $perizinan);
+
+    $validated = $request->validate([
+      'target_status' => 'required|in:diajukan,perbaikan',
+      'catatan' => 'required|string|max:1000',
+    ]);
+
+    try {
+      DB::beginTransaction();
+
+      $targetStatus = PerizinanStatus::from($validated['target_status']);
+      $this->workflowService->transitionTo($perizinan, $targetStatus, $validated['catatan']);
+
+      DB::commit();
+
+      $message = $targetStatus === PerizinanStatus::PERBAIKAN
+        ? 'Persetujuan dibatalkan. Pengajuan dikembalikan ke status Perbaikan untuk direvisi oleh lembaga.'
+        : 'Persetujuan dibatalkan. Pengajuan dikembalikan ke antrian verifikasi (Diajukan).';
+
+      return back()->with('success', $message);
+    } catch (\Exception $e) {
+      DB::rollBack();
+      Log::error('Gagal membatalkan persetujuan perizinan: ' . $e->getMessage());
+      return back()->with('error', 'Terjadi kesalahan sistem saat membatalkan persetujuan.');
     }
   }
 

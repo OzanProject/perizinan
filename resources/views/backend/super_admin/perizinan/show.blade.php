@@ -9,8 +9,8 @@
     ->where('is_active', true)
     ->first();
 
-  // Prioritaskan jenis perizinan, jika kosong baru ambil dari preset
-  $paperSize = strtoupper($perizinan->jenisPerizinan->paper_size ?: ($activePreset->paper_size ?? 'A4'));
+  // Prioritaskan jenis perizinan, jika kosong baru ambil dari preset (default F4)
+  $paperSize = strtoupper($perizinan->jenisPerizinan->paper_size ?: ($activePreset->paper_size ?? 'F4'));
   $orientation = strtolower($perizinan->jenisPerizinan->orientation ?: ($activePreset->orientation ?? 'portrait'));
 
   $width = '210mm';
@@ -283,7 +283,8 @@
             $badgeColorClass = match ($statusEnum->value) {
               'diajukan' => 'badge-soft-warning',
               'disetujui' => 'badge-soft-success',
-              'revisi' => 'badge-soft-danger',
+              'perbaikan' => 'badge-soft-warning',
+              'ditolak' => 'badge-soft-danger',
               'siap_diambil' => 'badge-soft-info',
               'selesai' => 'badge-soft-secondary',
               default => 'badge-soft-secondary'
@@ -338,6 +339,13 @@
                   <button type="button" class="btn btn-light border btn-block font-weight-bold btn-action text-dark" onclick="openPrintDraftModal()">
                     <i class="fas fa-print mr-2 text-primary"></i> Pratinjau Dokumen Draft
                   </button>
+
+                  @if($perizinan->status === \App\Enums\PerizinanStatus::DISETUJUI->value)
+                    <hr class="my-3">
+                    <button type="button" class="btn btn-outline-danger btn-block font-weight-bold btn-action" data-toggle="modal" data-target="#modalCancelApproval">
+                      <i class="fas fa-undo-alt mr-2"></i> BATALKAN PERSETUJUAN
+                    </button>
+                  @endif
                 @endif
 
                 <div class="mt-4 p-3 bg-light rounded small border">
@@ -345,7 +353,13 @@
                   <span class="text-dark font-weight-bold d-block">
                     Oleh {{ Auth::user()->name }}
                   </span>
-                  <span class="text-muted">{{ $perizinan->updated_at->format('d M Y, H:i') }}</span>
+                  <span class="text-muted d-block">{{ $perizinan->updated_at->format('d M Y, H:i') }}</span>
+                  @if($perizinan->catatan_verifikator)
+                    <div class="mt-2 pt-2 border-top text-dark">
+                      <span class="text-muted d-block font-weight-bold">Catatan Terakhir:</span>
+                      <span>{{ $perizinan->catatan_verifikator }}</span>
+                    </div>
+                  @endif
                 </div>
               @endif
             </div>
@@ -436,6 +450,61 @@
       </div>
     </div>
   </div>
+
+  @if($perizinan->status === \App\Enums\PerizinanStatus::DISETUJUI->value)
+    <div class="modal fade" id="modalCancelApproval" tabindex="-1" role="dialog" aria-hidden="true">
+      <div class="modal-dialog modal-dialog-centered" role="document">
+        <div class="modal-content shadow-lg border-0" style="border-radius: 15px;">
+          <div class="modal-header bg-danger text-white py-3">
+            <h5 class="modal-title font-weight-bold"><i class="fas fa-undo-alt mr-2"></i> Batalkan Persetujuan</h5>
+            <button type="button" class="close text-white" data-dismiss="modal" aria-label="Close">
+              <span aria-hidden="true">&times;</span>
+            </button>
+          </div>
+          <form action="{{ route('super_admin.perizinan.cancel_approval', $perizinan) }}" method="POST">
+            @csrf
+            <div class="modal-body p-4">
+              <div class="alert alert-warning small border-warning mb-3">
+                <i class="fas fa-exclamation-triangle mr-1"></i>
+                Pembatalan akan menghapus nomor surat sementara
+                @if($perizinan->nomor_surat)
+                  (<strong>{{ $perizinan->nomor_surat }}</strong>)
+                @endif
+                dan mencatat pembatalan ini ke dalam riwayat log status.
+              </div>
+
+              <div class="form-group">
+                <label class="font-weight-bold text-muted small text-uppercase mb-2 d-block">Tujuan Status Setelah Dibatalkan</label>
+                <div class="custom-control custom-radio mb-2">
+                  <input type="radio" id="cancelTargetDiajukan" name="target_status" value="diajukan" class="custom-control-input" checked>
+                  <label class="custom-control-label font-weight-bold text-dark" for="cancelTargetDiajukan">
+                    Kembalikan ke Antrian Verifikasi (Diajukan)
+                    <small class="d-block text-muted font-weight-normal">Gunakan jika ada kekeliruan petugas saat menyetujui dan perlu ditinjau ulang.</small>
+                  </label>
+                </div>
+                <div class="custom-control custom-radio">
+                  <input type="radio" id="cancelTargetPerbaikan" name="target_status" value="perbaikan" class="custom-control-input">
+                  <label class="custom-control-label font-weight-bold text-dark" for="cancelTargetPerbaikan">
+                    Minta Perbaikan ke Lembaga (Perbaikan)
+                    <small class="d-block text-muted font-weight-normal">Gunakan jika lembaga perlu memperbaiki data atau mengunggah ulang dokumen.</small>
+                  </label>
+                </div>
+              </div>
+
+              <div class="form-group mb-0">
+                <label class="font-weight-bold text-muted small text-uppercase mb-2">Alasan Pembatalan <span class="text-danger">*</span></label>
+                <textarea name="catatan" class="form-control bg-light" rows="4" required placeholder="Contoh: Kekeliruan verifikasi berkas akta notaris / salah pilih pengajuan..."></textarea>
+              </div>
+            </div>
+            <div class="modal-footer bg-light px-4 border-0 py-3">
+              <button type="button" class="btn btn-light text-muted font-weight-bold px-4 border" data-dismiss="modal">Tutup</button>
+              <button type="submit" class="btn btn-danger px-4 font-weight-bold shadow-sm">Ya, Batalkan Persetujuan</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+  @endif
 
   <div class="modal fade" id="modalPrintDraft" tabindex="-1" role="dialog" aria-hidden="true">
     <div class="modal-dialog modal-xl modal-dialog-scrollable" role="document">

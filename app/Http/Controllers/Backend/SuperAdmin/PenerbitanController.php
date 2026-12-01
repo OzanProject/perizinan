@@ -127,8 +127,8 @@ class PenerbitanController extends Controller
       ->where('is_active', true)
       ->first();
 
-    // Terima parameter dari URL jika ada (seperti di Pusat Cetak), kalau tidak ada gunakan rule hierarki
-    $paperSize = $request->query('paper_size') ?: ($perizinan->jenisPerizinan->paper_size ?: ($preset->paper_size ?? 'A4'));
+    // Terima parameter dari URL jika ada (seperti di Pusat Cetak), kalau tidak ada gunakan rule hierarki (default F4)
+    $paperSize = $request->query('paper_size') ?: ($perizinan->jenisPerizinan->paper_size ?: ($preset->paper_size ?? 'F4'));
     $orientation = $request->query('orientation') ?: ($perizinan->jenisPerizinan->orientation ?: ($preset->orientation ?? 'portrait'));
 
     // Render HTML dengan CSS size: ... agar iframe bisa mengambil ukuran yang benar
@@ -155,12 +155,12 @@ class PenerbitanController extends Controller
       ->where('is_active', true)
       ->first();
 
-    $paperSize = strtoupper($request->query('paper_size') ?: ($perizinan->jenisPerizinan->paper_size ?: ($preset->paper_size ?? 'A4')));
+    $paperSize = strtoupper($request->query('paper_size') ?: ($perizinan->jenisPerizinan->paper_size ?: ($preset->paper_size ?? 'F4')));
     $orientation = strtolower($request->query('orientation') ?: ($perizinan->jenisPerizinan->orientation ?: ($preset->orientation ?? 'portrait')));
 
-    // Dimensi kertas dalam mm
+    // Dimensi kertas dalam mm (F4 = 215 x 330 mm)
     $paperDims = ['A4' => ['w' => 210, 'h' => 297], 'F4' => ['w' => 215, 'h' => 330], 'A3' => ['w' => 297, 'h' => 420]];
-    $dims = $paperDims[$paperSize] ?? $paperDims['A4'];
+    $dims = $paperDims[$paperSize] ?? $paperDims['F4'];
 
     // Landscape: tukar lebar & tinggi
     if ($orientation === 'landscape') {
@@ -176,48 +176,60 @@ class PenerbitanController extends Controller
       ? ($orientation === 'landscape' ? '330mm 215mm' : '215mm 330mm')
       : strtolower($paperSize) . ' ' . $orientation;
 
-    // Render HTML — forPdf=false, otomatis pakai buffer khusus browser (lihat RenderHtmlAction)
+    // Render HTML — forPdf=false, otomatis pakai dimensi presisi browser
     $html = $this->renderHtmlAction->handle($perizinan, $paperSize, $orientation, false);
 
-    // Inject CSS & JS untuk force landscape + jaminan 1 lembar rapi di Chrome
+    // Inject CSS & JS untuk pratinjau layar F4 yang akurat & print 1 lembar presisi di Chrome
     $inject = '
 <style id="force-print-css">
 @page { size: ' . $pageSize . '; margin: 0; }
+
+@media screen {
+    html, body {
+        background: #525659 !important;
+        width: 100% !important;
+        min-height: 100vh !important;
+        padding: 0 0 32px 0 !important;
+        margin: 0 !important;
+    }
+    .print-page {
+        width: ' . $bodyW . ' !important;
+        min-height: ' . $bodyH . ' !important;
+        margin: 16px auto !important;
+        background: #fff !important;
+        box-shadow: 0 8px 30px rgba(0, 0, 0, 0.45) !important;
+    }
+}
 
 @media print {
     @page { size: ' . $pageSize . '; margin: 0; }
 
     html, body {
         width: ' . $bodyW . ' !important;
-        height: ' . $bodyH . ' !important;
-        overflow: hidden !important;
+        height: auto !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        background: #fff !important;
         -webkit-print-color-adjust: exact !important;
         print-color-adjust: exact !important;
     }
 
-    /* JAMINAN: apapun elemen selain .print-page yang ada langsung di <body>
-       (banner panduan, toolbar, tombol, dsb) TIDAK PERNAH ikut tercetak,
-       terlepas dari CSS bawaan elemen itu sendiri. Ini mencegah banner
-       mendorong konten turun sehingga lompat ke halaman ke-2. */
     body > *:not(.print-page) {
         display: none !important;
     }
 
-    /* .print-page sendiri dipastikan pas 1 halaman penuh saat print,
-       tidak mewarisi sisa spacing dari elemen lain di atasnya. */
     .print-page {
-        margin: 0 !important;
+        width: ' . $bodyW . ' !important;
+        max-width: 100% !important;
+        margin: 0 auto !important;
+        box-shadow: none !important;
         page-break-after: avoid !important;
         page-break-before: avoid !important;
         page-break-inside: avoid !important;
     }
 }
-
-/* Tampilan preview di layar (sebelum tombol print/dialog muncul) */
-html, body { width: ' . $bodyW . '; min-height: ' . $bodyH . '; }
 </style>
 <script>
-// Chrome: inject ulang @page tepat sebelum print agar tidak di-override dialog
 window.addEventListener("beforeprint", function() {
     var old = document.getElementById("dyn-page");
     if (old) old.remove();
@@ -227,16 +239,10 @@ window.addEventListener("beforeprint", function() {
     document.head.appendChild(s);
 });
 window.addEventListener("load", function() {
-    setTimeout(function() { window.print(); }, 800);
+    setTimeout(function() { window.print(); }, 600);
 });
-window.addEventListener("afterprint", function() { window.close(); });
 </script>';
 
-    // Inject banner panduan di bagian atas halaman (otomatis di-hide saat print oleh CSS di atas)
-    // PENTING: pakai preg_replace dengan limit 1, BUKAN str_replace — str_replace akan
-    // mengganti SEMUA kemunculan literal string "<body>" di seluruh dokumen, termasuk
-    // kalau ada teks "<body>" yang muncul di dalam komentar CSS/JS, yang menyebabkan
-    // sisa <style> ikut "terpotong" dan ke-render sebagai teks acak di halaman.
     $banner = $this->buildPrintGuidanceBanner($orientation, $paperSize);
     $html = preg_replace('/<body(\s[^>]*)?>/i', '$0' . $banner, $html, 1);
 
@@ -245,36 +251,42 @@ window.addEventListener("afterprint", function() { window.close(); });
     return response($html, 200, ['Content-Type' => 'text/html; charset=UTF-8']);
   }
 
-  // Helper untuk menampilkan halaman cetak dengan panduan orientasi
+  // Helper untuk menampilkan bar panduan ukuran kertas & tombol cetak ulang (hilang otomatis saat print)
   private function buildPrintGuidanceBanner(string $orientation, string $paperSize): string
   {
-    if ($orientation !== 'landscape')
-      return '';
+    $orientLabel = $orientation === 'landscape' ? 'Landscape' : 'Portrait';
+    $sizeDesc = $paperSize === 'F4' ? 'F4 / Folio (215 x 330 mm)' : $paperSize;
+
     return '
 <div id="print-guidance" style="
-    position: fixed; top: 0; left: 0; right: 0; z-index: 99999;
+    position: sticky; top: 0; z-index: 99999;
     background: linear-gradient(135deg, #1e3a5f, #2563eb);
-    color: #fff; padding: 12px 20px;
-    display: flex; align-items: center; justify-content: space-between;
-    font-family: Arial, sans-serif; font-size: 14px;
-    box-shadow: 0 4px 20px rgba(0,0,0,0.3);
+    color: #fff; padding: 10px 20px;
+    display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;
+    font-family: Arial, sans-serif; font-size: 13px;
+    box-shadow: 0 4px 16px rgba(0,0,0,0.3);
 ">
     <div style="display:flex; align-items:center; gap:12px;">
-        <span style="font-size:22px;">🖨️</span>
+        <span style="font-size:20px;">🖨️</span>
         <div>
-            <strong style="font-size:15px;">Dokumen ini harus dicetak LANDSCAPE (' . $paperSize . ')</strong><br>
-            <span style="opacity:0.85; font-size:13px;">Di dialog Print Chrome: klik <strong>"More settings"</strong> → ubah <strong>"Layout"</strong> ke <strong>"Landscape"</strong></span>
+            <strong style="font-size:14px;">Siap Cetak: ' . $sizeDesc . ' · ' . $orientLabel . '</strong><br>
+            <span style="opacity:0.9; font-size:12px;">Di dialog Print Chrome: pilih Paper size <strong>F4 / Legal (215×330mm)</strong>, Layout <strong>' . $orientLabel . '</strong>, Margins <strong>None (Tanpa Margin)</strong>, Scale <strong>100%</strong>.</span>
         </div>
     </div>
-    <button onclick="document.getElementById(\'print-guidance\').style.display=\'none\'" style="
-        background: rgba(255,255,255,0.2); border: 1px solid rgba(255,255,255,0.4);
-        color: #fff; border-radius: 6px; padding: 6px 14px; cursor: pointer; font-size: 13px;
-    ">✕ Tutup</button>
+    <div style="display:flex; align-items:center; gap:8px;">
+        <button onclick="window.print()" style="
+            background: #22c55e; border: none; color: #fff; font-weight: bold;
+            border-radius: 6px; padding: 7px 14px; cursor: pointer; font-size: 13px;
+        ">Cetak Sekarang</button>
+        <button onclick="document.getElementById(\'print-guidance\').style.display=\'none\'" style="
+            background: rgba(255,255,255,0.2); border: 1px solid rgba(255,255,255,0.4);
+            color: #fff; border-radius: 6px; padding: 6px 12px; cursor: pointer; font-size: 13px;
+        ">Tutup</button>
+    </div>
 </div>
-<div style="height: 60px;" id="print-guidance-spacer"></div>
 <style>
 @media print {
-    #print-guidance, #print-guidance-spacer { display: none !important; }
+    #print-guidance { display: none !important; }
 }
 </style>';
   }
@@ -361,12 +373,12 @@ window.addEventListener("afterprint", function() { window.close(); });
       ->where('is_active', true)
       ->first();
 
-    $paperSize = strtoupper($request->query('paper_size') ?: ($perizinan->jenisPerizinan->paper_size ?: ($preset->paper_size ?? 'A4')));
+    $paperSize = strtoupper($request->query('paper_size') ?: ($perizinan->jenisPerizinan->paper_size ?: ($preset->paper_size ?? 'F4')));
     $orientation = strtolower($request->query('orientation') ?: ($perizinan->jenisPerizinan->orientation ?: ($preset->orientation ?? 'portrait')));
     $isLandscape = $orientation === 'landscape';
 
     $paperDims = ['A4' => ['w' => 210, 'h' => 297], 'F4' => ['w' => 215, 'h' => 330], 'A3' => ['w' => 297, 'h' => 420]];
-    $dims = $paperDims[$paperSize] ?? $paperDims['A4'];
+    $dims = $paperDims[$paperSize] ?? $paperDims['F4'];
 
     // Untuk landscape, lebar-halaman WAJIB ditulis lebih besar dari tinggi (konvensi MS Word)
     $pageW = $isLandscape ? $dims['h'] : $dims['w'];
