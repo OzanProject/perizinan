@@ -5,11 +5,14 @@ namespace App\Http\Controllers\Backend\SuperAdmin;
 use App\Http\Controllers\Controller;
 use App\Models\JenisPerizinan;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 
 class JenisPerizinanFormController extends Controller
 {
     public function edit(JenisPerizinan $jenisPerizinan)
     {
+        abort_if($jenisPerizinan->dinas_id !== Auth::user()->dinas_id, 403);
+
         // Auto-extract [DATA:KEY] from template_html
         $extractedKeys = [];
         if (!empty($jenisPerizinan->template_html)) {
@@ -42,6 +45,8 @@ class JenisPerizinanFormController extends Controller
 
     public function update(Request $request, JenisPerizinan $jenisPerizinan)
     {
+        abort_if($jenisPerizinan->dinas_id !== Auth::user()->dinas_id, 403);
+
         // If there are no fields submitted, default to empty array
         $fields = $request->input('fields', []);
         
@@ -49,9 +54,17 @@ class JenisPerizinanFormController extends Controller
             $request->validate([
                 'fields' => 'required|array',
                 'fields.*.name' => 'required|string|alpha_dash',
-                'fields.*.label' => 'required|string',
+                'fields.*.label' => 'required|string|max:255',
                 'fields.*.type' => 'required|in:text,number,date,textarea',
+                'fields.*.required' => 'nullable',
             ]);
+
+            $fields = array_values(array_map(fn($f) => [
+                'name' => $f['name'],
+                'label' => $f['label'],
+                'type' => $f['type'],
+                'required' => !empty($f['required']) ? '1' : '0',
+            ], $fields));
         }
 
         $jenisPerizinan->update([

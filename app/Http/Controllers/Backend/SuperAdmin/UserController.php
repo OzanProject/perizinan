@@ -7,10 +7,21 @@ use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\Rule;
 use Spatie\Permission\Models\Role;
 
 class UserController extends Controller
 {
+    private function authorizeUserManagement(User $targetUser, ?string $requestedRole = null): void
+    {
+        $actor = Auth::user();
+        abort_if($targetUser->dinas_id !== $actor->dinas_id, 403, 'Anda tidak memiliki akses ke user ini.');
+
+        if (!$actor->hasRole('super_admin')) {
+            abort_if($targetUser->hasRole('super_admin'), 403, 'Hanya Super Admin yang dapat mengelola akun Super Admin.');
+            abort_if($requestedRole === 'super_admin', 403, 'Hanya Super Admin yang dapat menetapkan role Super Admin.');
+        }
+    }
     public function index(Request $request)
     {
         $query = User::where('dinas_id', Auth::user()->dinas_id);
@@ -57,13 +68,22 @@ class UserController extends Controller
 
     public function store(Request $request)
     {
+        $actor = Auth::user();
+        if (!$actor->hasRole('super_admin') && $request->role === 'super_admin') {
+            abort(403, 'Hanya Super Admin yang dapat membuat akun Super Admin.');
+        }
+
         $request->validate([
             'name' => 'required|string|max:255',
             'email' => 'required|string|email|max:255|unique:users',
             'password' => 'required|string|min:8',
             'nip' => 'nullable|string|max:50',
             'role' => 'required|exists:roles,name',
-            'lembaga_id' => 'nullable|exists:lembagas,id',
+            'lembaga_id' => [
+                Rule::requiredIf($request->role === 'admin_lembaga'),
+                'nullable',
+                Rule::exists('lembagas', 'id')->where('dinas_id', $actor->dinas_id),
+            ],
         ]);
 
         $user = User::create([
@@ -71,7 +91,7 @@ class UserController extends Controller
             'email' => $request->email,
             'password' => Hash::make($request->password),
             'nip' => $request->nip,
-            'dinas_id' => Auth::user()->dinas_id,
+            'dinas_id' => $actor->dinas_id,
             'lembaga_id' => $request->role == 'admin_lembaga' ? $request->lembaga_id : null,
             'is_active' => true,
         ]);
@@ -83,12 +103,18 @@ class UserController extends Controller
 
     public function update(Request $request, User $user)
     {
+        $this->authorizeUserManagement($user, $request->role);
+
         $request->validate([
             'name' => 'required|string|max:255',
             'email' => 'required|string|email|max:255|unique:users,email,' . $user->id,
             'nip' => 'nullable|string|max:50',
             'role' => 'required|exists:roles,name',
-            'lembaga_id' => 'nullable|exists:lembagas,id',
+            'lembaga_id' => [
+                Rule::requiredIf($request->role === 'admin_lembaga'),
+                'nullable',
+                Rule::exists('lembagas', 'id')->where('dinas_id', Auth::user()->dinas_id),
+            ],
         ]);
 
         $user->update([
@@ -106,6 +132,8 @@ class UserController extends Controller
 
     public function destroy(User $user)
     {
+        $this->authorizeUserManagement($user);
+
         if ($user->id === Auth::id()) {
             return back()->with('error', 'Anda tidak bisa menghapus akun sendiri.');
         }
@@ -116,6 +144,8 @@ class UserController extends Controller
 
     public function resetPassword(Request $request, User $user)
     {
+        $this->authorizeUserManagement($user);
+
         $request->validate(['password' => 'required|string|min:8']);
 
         $user->update(['password' => Hash::make($request->password)]);

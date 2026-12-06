@@ -4,11 +4,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>@yield('title') - {{ Auth::user()->dinas->app_name ?? 'Sistem Perizinan' }}</title>
+  <title>@yield('title') - {{ Auth::user()?->dinas?->app_name ?? $globalDinas?->app_name ?? 'Sistem Perizinan' }}</title>
 
   <!-- Favicon -->
+  @php $dinasLogo = Auth::user()?->dinas?->logo ?? $globalDinas?->logo; @endphp
   <link rel="icon" type="image/x-icon"
-    href="{{ Auth::user()->dinas->logo ? asset('storage/' . Auth::user()->dinas->logo) : asset('favicon.ico') }}">
+    href="{{ $dinasLogo ? asset('storage/' . $dinasLogo) : asset('favicon.ico') }}">
 
   <!-- Google Font: Source Sans Pro -->
   <link rel="stylesheet"

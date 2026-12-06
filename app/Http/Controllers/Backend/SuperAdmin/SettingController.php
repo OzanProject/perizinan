@@ -246,35 +246,55 @@ class SettingController extends Controller
 
   public function backupDb()
   {
-    $host = env('DB_HOST', '127.0.0.1');
-    $username = env('DB_USERNAME', 'root');
-    $password = env('DB_PASSWORD', '');
-    $database = env('DB_DATABASE');
+    $connection = config('database.default');
+    if (config("database.connections.{$connection}.driver") !== 'mysql') {
+      return back()->with('error', 'Backup otomatis hanya mendukung database MySQL/MariaDB.');
+    }
 
-    $filename = "backup-" . $database . "-" . date('Y-m-d-H-i-s') . ".sql";
+    $host = config("database.connections.{$connection}.host", '127.0.0.1');
+    $port = config("database.connections.{$connection}.port", '3306');
+    $username = config("database.connections.{$connection}.username", 'root');
+    $password = (string) config("database.connections.{$connection}.password", '');
+    $database = config("database.connections.{$connection}.database");
 
-    // Command for mysqldump
-    // Using --column-statistics=0 for compatibility if needed, but standard should work
-    $command = "mysqldump --user={$username} --password=\"{$password}\" --host={$host} {$database}";
+    $safeDb = preg_replace('/[^A-Za-z0-9_-]/', '_', (string) $database);
+    $filename = "backup-" . $safeDb . "-" . date('Y-m-d-H-i-s') . ".sql";
+
+    $args = [
+      'mysqldump',
+      '--host=' . $host,
+      '--port=' . $port,
+      '--user=' . $username,
+    ];
+    if ($password !== '') {
+      $args[] = '--password=' . $password;
+    }
+    $args[] = $database;
+
+    $command = implode(' ', array_map('escapeshellarg', $args));
 
     return response()->streamDownload(function () use ($command) {
       $handle = popen($command, 'r');
+      if ($handle === false) {
+        return;
+      }
       while (!feof($handle)) {
-        echo fread($handle, 1024);
+        echo fread($handle, 8192);
       }
       pclose($handle);
     }, $filename, [
-      'Content-Type' => 'application/x-sql',
+      'Content-Type' => 'application/sql',
     ]);
   }
 
   public function restoreDb(Request $request)
   {
     $request->validate([
-      'db_file' => 'required|file',
+      'db_file' => 'required|file|max:51200',
     ]);
 
-    if (!$request->file('db_file')->getClientOriginalExtension() == 'sql') {
+    $ext = strtolower($request->file('db_file')->getClientOriginalExtension());
+    if ($ext !== 'sql') {
       return back()->with('error', 'Format file tidak valid. Harap unggah file .sql');
     }
 

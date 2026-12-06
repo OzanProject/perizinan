@@ -19,11 +19,17 @@
       </a>
       <div class="dropdown-menu dropdown-menu-lg dropdown-menu-right">
         <span
-          class="dropdown-item dropdown-header">{{ str_replace('_', ' ', Auth::user()->getRoleNames()->first()) }}</span>
+          class="dropdown-item dropdown-header">{{ str_replace('_', ' ', Auth::user()?->getRoleNames()->first() ?? 'pengguna') }}</span>
         <div class="dropdown-divider"></div>
+        @if(Auth::user()?->hasRole('super_admin'))
         <a href="{{ route('super_admin.settings.index') }}" class="dropdown-item">
           <i class="fas fa-user-cog mr-2"></i> Profil & Pengaturan
         </a>
+        @else
+        <a href="{{ route('profile.edit') }}" class="dropdown-item">
+          <i class="fas fa-user-cog mr-2"></i> Profil Akun
+        </a>
+        @endif
         <div class="dropdown-divider"></div>
         <form action="{{ route('logout') }}" method="POST">
           @csrf

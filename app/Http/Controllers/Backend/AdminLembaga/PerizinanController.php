@@ -10,6 +10,7 @@ use App\Enums\PerizinanStatus;
 use App\Services\PerizinanWorkflowService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\Rule;
 
 class PerizinanController extends Controller
 {
@@ -65,14 +66,20 @@ class PerizinanController extends Controller
 
   public function store(Request $request)
   {
+    $user = Auth::user();
+
     $request->validate([
       'jenis_perizinan_ids' => 'required|array|min:1|max:3',
-      'jenis_perizinan_ids.*' => 'exists:jenis_perizinans,id',
+      'jenis_perizinan_ids.*' => [
+        Rule::exists('jenis_perizinans', 'id')
+          ->where('dinas_id', $user->dinas_id)
+          ->where('is_active', true),
+      ],
     ]);
 
-    // Hitung berapa pengajuan aktif yang sudah dimiliki
-    $activeCount = Perizinan::where('lembaga_id', Auth::user()->lembaga_id)
-      ->whereNotIn('status', [PerizinanStatus::SELESAI->value])
+    // Hitung berapa pengajuan aktif yang sudah dimiliki (tidak termasuk selesai atau ditolak)
+    $activeCount = Perizinan::where('lembaga_id', $user->lembaga_id)
+      ->whereNotIn('status', [PerizinanStatus::SELESAI->value, PerizinanStatus::DITOLAK->value])
       ->count();
 
     $newCount = count($request->jenis_perizinan_ids);
@@ -239,8 +246,19 @@ class PerizinanController extends Controller
   {
     $this->authorize('update', $perizinan);
 
+    $inputData = $request->input('data', []);
+    if (!is_array($inputData)) {
+      $inputData = [];
+    }
+
+    $formConfig = $perizinan->jenisPerizinan?->form_config;
+    if (is_array($formConfig) && !empty($formConfig)) {
+      $allowedKeys = array_filter(array_column($formConfig, 'name'));
+      $inputData = array_intersect_key($inputData, array_flip($allowedKeys));
+    }
+
     $perizinan->update([
-      'perizinan_data' => $request->input('data', []),
+      'perizinan_data' => $inputData,
     ]);
 
     return back()->with('success', 'Informasi detail pengajuan berhasil disimpan.');

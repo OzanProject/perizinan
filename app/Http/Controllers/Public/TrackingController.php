@@ -26,11 +26,12 @@ class TrackingController extends Controller
       ], 400);
     }
 
-    // Cari perizinan berdasarkan NPSN atau Nama Lembaga
+    // Cari perizinan berdasarkan NPSN atau Nama Lembaga (hindari wildcard injection)
+    $escapedSearch = addcslashes(trim($search), '%_\\');
     $results = Perizinan::with(['jenisPerizinan', 'lembaga', 'dinas', 'discussions.user'])
-      ->whereHas('lembaga', function ($q) use ($search) {
+      ->whereHas('lembaga', function ($q) use ($search, $escapedSearch) {
         $q->where('npsn', $search)
-          ->orWhere('nama_lembaga', 'like', "%$search%");
+          ->orWhere('nama_lembaga', 'like', "%{$escapedSearch}%");
       })
       ->latest()
       ->get();

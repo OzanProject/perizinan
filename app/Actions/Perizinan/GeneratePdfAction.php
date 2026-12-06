@@ -4,11 +4,15 @@ namespace App\Actions\Perizinan;
 
 use App\Models\CetakPreset;
 use App\Models\Perizinan;
+use App\Services\DocxTemplateService;
 use Barryvdh\DomPDF\Facade\Pdf;
 
 class GeneratePdfAction
 {
-    public function __construct(protected RenderHtmlAction $renderHtmlAction) {}
+    public function __construct(
+        protected RenderHtmlAction $renderHtmlAction,
+        protected DocxTemplateService $docxTemplateService
+    ) {}
 
     public function handle(Perizinan $perizinan, ?string $paperSize = null, ?string $orientation = null)
     {
@@ -54,56 +58,27 @@ class GeneratePdfAction
         string $paperSize,
         string $orientation
     ): mixed {
+        $tempFiles = [];
+
         try {
-            // Step 1: Isi variabel ke DOCX template
-            $template = new \PhpOffice\PhpWord\TemplateProcessor($templatePath);
-
-            $template->setValue('NOMOR_SURAT',     $perizinan->nomor_surat ?? '-');
-            $template->setValue('NAMA_LEMBAGA',    $perizinan->lembaga->nama_lembaga ?? '-');
-            $template->setValue('NPSN',            $perizinan->lembaga->npsn ?? '-');
-            $template->setValue('ALAMAT_LEMBAGA',  $perizinan->lembaga->alamat ?? '-');
-            $template->setValue('TANGGAL_TERBIT',  $perizinan->tanggal_terbit
-                ? $perizinan->tanggal_terbit->translatedFormat('d F Y') : '-');
-            $template->setValue('MASA_BERLAKU',    $perizinan->masa_berlaku
-                ? $perizinan->masa_berlaku->translatedFormat('d F Y') : '-');
-
-            // Variabel Dinas
-            $dinas = $perizinan->dinas;
-            if ($dinas) {
-                $template->setValue('KOTA_DINAS',       $dinas->kota ?? '');
-                $template->setValue('ALAMAT_DINAS',     $dinas->alamat ?? '');
-                $template->setValue('PIMPINAN_NAMA',    $dinas->nama_pimpinan ?? '');
-                $template->setValue('PIMPINAN_NIP',     $dinas->nip_pimpinan ?? '');
-                $template->setValue('PIMPINAN_JABATAN', $dinas->jabatan_pimpinan ?? '');
-                $template->setValue('PIMPINAN_PANGKAT', $dinas->pangkat_pimpinan ?? '');
-            }
-
-            // Variabel dari data pemohon (JSON field)
-            if (is_array($perizinan->data)) {
-                foreach ($perizinan->data as $key => $value) {
-                    $valStr = is_string($value) ? $value
-                        : (is_array($value) ? implode(', ', $value) : json_encode($value));
-                    $template->setValue('DATA:' . strtoupper($key), $valStr);
-                }
-            }
+            // Step 1: Isi variabel ke DOCX template via shared service
+            $populated = $this->docxTemplateService->populate($perizinan, $templatePath);
+            $template = $populated['processor'];
+            $tempFiles = $populated['tempFiles'];
 
             // Step 2: Simpan DOCX ke file temporary
-            $tempDocx = tempnam(sys_get_temp_dir(), 'perizinan_') . '.docx';
+            $tempDocx = $this->docxTemplateService->makeTempFilePath('perizinan_', 'docx');
+            $tempFiles[] = $tempDocx;
             $template->saveAs($tempDocx);
 
             // Step 3: Baca DOCX → konversi ke HTML via PhpWord HTML Writer
             $phpWord = \PhpOffice\PhpWord\IOFactory::load($tempDocx);
-
             $htmlWriter = \PhpOffice\PhpWord\IOFactory::createWriter($phpWord, 'HTML');
 
-            // Simpan HTML ke temp file, lalu baca sebagai string
-            $tempHtml = tempnam(sys_get_temp_dir(), 'perizinan_') . '.html';
+            $tempHtml = $this->docxTemplateService->makeTempFilePath('perizinan_', 'html');
+            $tempFiles[] = $tempHtml;
             $htmlWriter->save($tempHtml);
             $rawHtml = file_get_contents($tempHtml);
-
-            // Bersihkan file temp
-            @unlink($tempDocx);
-            @unlink($tempHtml);
 
             if (empty($rawHtml)) {
                 return null; // fallthrough ke metode biasa
@@ -130,6 +105,12 @@ class GeneratePdfAction
             // Log error tapi jangan crash — fallback ke HTML biasa
             \Illuminate\Support\Facades\Log::warning('GeneratePdfAction: DOCX→PDF gagal, fallback ke HTML. Error: ' . $e->getMessage());
             return null;
+        } finally {
+            foreach ($tempFiles as $file) {
+                if ($file && file_exists($file)) {
+                    @unlink($file);
+                }
+            }
         }
     }
 
@@ -167,17 +148,10 @@ class GeneratePdfAction
      */
     private function buildQrBlock(Perizinan $perizinan): string
     {
-        if (!$perizinan->qr_file) {
+        $dataUri = $this->docxTemplateService->getQrDataUri($perizinan);
+        if (!$dataUri) {
             return '';
         }
-
-        $path = storage_path('app/public/qr_codes/' . $perizinan->qr_file);
-        if (!file_exists($path)) {
-            return '';
-        }
-
-        $ext     = pathinfo($path, PATHINFO_EXTENSION) ?: 'png';
-        $dataUri = 'data:image/' . $ext . ';base64,' . base64_encode(file_get_contents($path));
 
         return '<div class="qr-block-pdf" style="margin-top:8px;text-align:left;">
             <img src="' . $dataUri . '" style="width:55px;height:55px;" alt="QR Code">

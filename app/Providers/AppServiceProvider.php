@@ -21,13 +21,19 @@ class AppServiceProvider extends ServiceProvider
     {
         \Illuminate\Pagination\Paginator::useBootstrapFive();
 
-        // Share Dinas data globally for logo, app_name, favicon across all pages
+        // Share Dinas data per-request without leaking static state across tests
         \Illuminate\Support\Facades\View::composer('*', function ($view) {
-            static $dinas = null;
-            if ($dinas === null) {
-                $dinas = \App\Models\Dinas::first();
+            $request = request();
+            if (!$request->attributes->has('global_dinas_loaded')) {
+                $dinas = null;
+                try {
+                    $dinas = \App\Models\Dinas::first();
+                } catch (\Throwable) {
+                }
+                $request->attributes->set('global_dinas_loaded', true);
+                $request->attributes->set('global_dinas', $dinas);
             }
-            $view->with('globalDinas', $dinas);
+            $view->with('globalDinas', $request->attributes->get('global_dinas'));
         });
     }
 }

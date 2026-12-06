@@ -120,7 +120,7 @@ class F4PrintPrecisionTest extends TestCase
         $response->assertOk();
         $response->assertSee('@page { size: 215mm 330mm; margin: 0; }', false);
         $response->assertSee('width: 215mm !important;', false);
-        $response->assertSee('F4 / Folio (215 x 330 mm)', false);
+        $response->assertSee('F4 / Folio (215 × 330 mm)', false);
 
         // Check landscape parameter too
         $landscape = $this->actingAs($this->superAdmin)
@@ -129,6 +129,167 @@ class F4PrintPrecisionTest extends TestCase
         $landscape->assertOk();
         $landscape->assertSee('@page { size: 330mm 215mm; margin: 0; }', false);
         $landscape->assertSee('width: 330mm !important;', false);
+        $landscape->assertSee('height: 215mm !important;', false);
+        $landscape->assertSee('F4 / Folio (330 × 215 mm)', false);
+    }
+
+    public function test_border_safe_area_prevents_overlap_on_f4_landscape_and_portrait(): void
+    {
+        \App\Models\CetakPreset::create([
+            'dinas_id' => $this->dinas->id,
+            'nama' => 'Preset Ketat',
+            'paper_size' => 'F4',
+            'orientation' => 'landscape',
+            'margin_top' => 1.0,
+            'margin_bottom' => 1.0,
+            'margin_left' => 4.0,
+            'margin_right' => 3.5,
+            'is_active' => true,
+        ]);
+
+        $jp = JenisPerizinan::create([
+            'dinas_id' => $this->dinas->id,
+            'nama' => 'Her-Registrasi PKBM Berbingkai',
+            'kode' => 'PKBM',
+            'paper_size' => 'F4',
+            'orientation' => 'landscape',
+            'use_border' => true,
+            'border_type' => 'default',
+            'masa_berlaku_nilai' => 2,
+            'masa_berlaku_unit' => 'Tahun',
+            'template_html' => view('backend.super_admin.jenis_perizinan.presets.heregistrasi_pkbm')->render(),
+            'is_active' => true,
+        ]);
+
+        $perizinan = Perizinan::create([
+            'dinas_id' => $this->dinas->id,
+            'lembaga_id' => $this->lembaga->id,
+            'jenis_perizinan_id' => $jp->id,
+            'status' => PerizinanStatus::DISETUJUI->value,
+            'nomor_surat' => '004/421.9/DISDIK/2026',
+            'tanggal_terbit' => now(),
+            'approved_at' => now(),
+        ]);
+
+        $landscapeHtml = app(RenderHtmlAction::class)->handle($perizinan, 'F4', 'landscape', false);
+        // Top/bottom clamped up from 1.0cm to 2.2cm; left/right clamped down from 4.0cm/3.5cm to 2.8cm
+        $this->assertStringContainsString('padding: 2.2cm 2.8cm 2.2cm 2.8cm;', $landscapeHtml);
+        $this->assertStringContainsString('margin-bottom: 0 !important;', $landscapeHtml);
+        $this->assertStringContainsString('width: 25%;', $landscapeHtml);
+        $this->assertStringContainsString('class="print-qr-inline"', $landscapeHtml);
+        $this->assertStringNotContainsString('<div class="print-qr-floating">', $landscapeHtml);
+
+        // Verify QR is inside the same <tr> as Kepala Dinas (lurus sejajar TTD)
+        $this->assertMatchesRegularExpression('/<tr\b[^>]*>.*?print-qr-inline.*?Dr\. H\. Pimpinan, M\.Pd.*?<\/tr>/is', $landscapeHtml);
+
+        $portraitHtml = app(RenderHtmlAction::class)->handle($perizinan, 'F4', 'portrait', false);
+        $this->assertStringContainsString('padding: 2.5cm 2.6cm 2.4cm 2.6cm;', $portraitHtml);
+        $this->assertMatchesRegularExpression('/<tr\b[^>]*>.*?print-qr-inline.*?Dr\. H\. Pimpinan, M\.Pd.*?<\/tr>/is', $portraitHtml);
+
+        // Fallback floating QR (template without signature row) still stays inside border safe-area
+        $jpNoSig = JenisPerizinan::create([
+            'dinas_id' => $this->dinas->id,
+            'nama' => 'Tanpa Tabel TTD',
+            'kode' => 'TEST',
+            'paper_size' => 'F4',
+            'orientation' => 'landscape',
+            'use_border' => true,
+            'masa_berlaku_nilai' => 2,
+            'masa_berlaku_unit' => 'Tahun',
+            'template_html' => '<p>Paragraf satu</p><p>&nbsp;</p><p>Paragraf dua</p>',
+            'is_active' => true,
+        ]);
+        $pNoSig = Perizinan::create([
+            'dinas_id' => $this->dinas->id,
+            'lembaga_id' => $this->lembaga->id,
+            'jenis_perizinan_id' => $jpNoSig->id,
+            'status' => PerizinanStatus::DISETUJUI->value,
+            'nomor_surat' => '005/421.9/DISDIK/2026',
+            'tanggal_terbit' => now(),
+            'approved_at' => now(),
+        ]);
+        $fallbackHtml = app(RenderHtmlAction::class)->handle($pNoSig, 'F4', 'landscape', false);
+        $this->assertStringContainsString('left: 27mm;', $fallbackHtml);
+        $this->assertStringContainsString('bottom: 23mm;', $fallbackHtml);
+        $this->assertStringNotContainsString('<p>&nbsp;</p>', $fallbackHtml);
+
+        // Verify F4 Landscape PDF with border fits cleanly on 1 single page
+        $pdfHtml = app(RenderHtmlAction::class)->handle($perizinan, 'F4', 'landscape', true);
+        $dompdfWrapper = Pdf::loadHTML($pdfHtml)
+            ->setPaper(RenderHtmlAction::getPaperDimensionsPt('F4'), 'landscape')
+            ->setOptions([
+                'isRemoteEnabled' => true,
+                'isHtml5ParserEnabled' => true,
+                'defaultFont' => 'Times-Roman',
+                'dpi' => 96,
+                'fontHeightRatio' => 0.85,
+            ]);
+
+        $dompdfWrapper->render();
+        $canvas = $dompdfWrapper->getDomPDF()->getCanvas();
+        $this->assertEquals(1, $canvas->get_page_count(), 'F4 Landscape with border spilled beyond 1 page.');
+    }
+
+    public function test_three_column_signature_places_qr_inline_between_photo_and_kepala_dinas(): void
+    {
+        $jp = JenisPerizinan::create([
+            'dinas_id' => $this->dinas->id,
+            'nama' => 'Izin Memimpin PAUD',
+            'kode' => 'PAUD',
+            'paper_size' => 'F4',
+            'orientation' => 'portrait',
+            'masa_berlaku_nilai' => 2,
+            'masa_berlaku_unit' => 'Tahun',
+            'template_html' => view('backend.super_admin.jenis_perizinan.presets.izin_memimpin_paud')->render(),
+            'is_active' => true,
+        ]);
+
+        $perizinan = Perizinan::create([
+            'dinas_id' => $this->dinas->id,
+            'lembaga_id' => $this->lembaga->id,
+            'jenis_perizinan_id' => $jp->id,
+            'status' => PerizinanStatus::DISETUJUI->value,
+            'nomor_surat' => '006/421.9/DISDIK/2026',
+            'tanggal_terbit' => now(),
+            'approved_at' => now(),
+        ]);
+
+        $html = app(RenderHtmlAction::class)->handle($perizinan, 'F4', 'portrait', false);
+        $this->assertMatchesRegularExpression('/<tr\b[^>]*>.*?Foto 4x6.*?print-qr-inline.*?Dr\. H\. Pimpinan, M\.Pd.*?<\/tr>/is', $html);
+    }
+
+    public function test_qr_signature_injection_succeeds_even_with_large_base64_kop_logo(): void
+    {
+        $hugeImg = '<img src="data:image/png;base64,' . str_repeat('A', 600000) . '" style="width:70px;height:70px;">';
+        $templateWithHugeKop = '<table><tr><td>' . $hugeImg . '</td><td>DINAS PENDIDIKAN</td></tr></table>'
+            . view('backend.super_admin.jenis_perizinan.presets.daftar_ulang_lkp')->render();
+
+        $jp = JenisPerizinan::create([
+            'dinas_id' => $this->dinas->id,
+            'nama' => 'Daftar Ulang LKP Huge Logo',
+            'kode' => 'LKP',
+            'paper_size' => 'F4',
+            'orientation' => 'landscape',
+            'use_border' => true,
+            'masa_berlaku_nilai' => 2,
+            'masa_berlaku_unit' => 'Tahun',
+            'template_html' => $templateWithHugeKop,
+            'is_active' => true,
+        ]);
+
+        $perizinan = Perizinan::create([
+            'dinas_id' => $this->dinas->id,
+            'lembaga_id' => $this->lembaga->id,
+            'jenis_perizinan_id' => $jp->id,
+            'status' => PerizinanStatus::DISETUJUI->value,
+            'nomor_surat' => '007/421.9/DISDIK/2026',
+            'tanggal_terbit' => now(),
+            'approved_at' => now(),
+        ]);
+
+        $html = app(RenderHtmlAction::class)->handle($perizinan, 'F4', 'landscape', true);
+        $this->assertStringContainsString('class="print-qr-inline"', $html);
+        $this->assertStringNotContainsString('<div class="print-qr-floating">', $html);
     }
 
     public function test_f4_pdf_generation_fits_on_single_f4_page(): void

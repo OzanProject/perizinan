@@ -35,6 +35,24 @@ class RenderHtmlAction
     private const SAFETY_BUFFER_MM_HTML = 1.5;
 
     /**
+     * Minimum inner safe-area margins (in cm) when decorative border (bingkai) is active,
+     * ensuring kop surat, body text, signature, and QR never overlap the frame artwork.
+     */
+    private const BORDER_SAFE_MARGINS_CM = [
+        'portrait'  => ['top' => 2.5, 'right' => 2.4, 'bottom' => 2.4, 'left' => 2.4],
+        'landscape' => ['top' => 2.2, 'right' => 2.6, 'bottom' => 2.2, 'left' => 2.6],
+    ];
+
+    /**
+     * Upper bound (in cm) when decorative border is active so oversized presets
+     * (e.g. 4.0cm left) do not crush certificate content into a narrow strip.
+     */
+    private const BORDER_MAX_MARGINS_CM = [
+        'portrait'  => ['top' => 2.8, 'right' => 2.6, 'bottom' => 2.8, 'left' => 2.6],
+        'landscape' => ['top' => 2.5, 'right' => 2.8, 'bottom' => 2.5, 'left' => 2.8],
+    ];
+
+    /**
      * Dimensi kertas dalam points untuk DomPDF (1 mm = 2.834645 pt).
      */
     public static function getPaperDimensionsPt(string $paperSize): array
@@ -115,18 +133,24 @@ class RenderHtmlAction
     ): string {
         $body = !empty($snapshot) ? $snapshot : $perizinan->replaceVariables(false);
         
-        // BANYAK TERJADI: User menekan Enter beberapa kali di akhir editor TinyMCE,
-        // menghasilkan <p><br></p> atau <br> yang mendorong tanda tangan ke halaman 2.
-        // Kita WAJIB hapus semua elemen kosong di akhir konten!
+        // BANYAK TERJADI: User menekan Enter beberapa kali di editor TinyMCE,
+        // menghasilkan <p><br></p> atau <p>&nbsp;</p> yang menambah jarak kosong berlebih.
+        // Hapus paragraf kosong serta whitespace berlebih di akhir konten.
+        $body = preg_replace('/<p(?:\s[^>]*)?>(&nbsp;|\xc2\xa0|\s|<br\s*\/?>)*<\/p>/i', '', $body);
         $body = preg_replace('/(<br\s*\/?>|\s)+$/i', '', $body);
-        $body = preg_replace('/(<p>(&nbsp;|\s|<br\s*\/?>)*<\/p>\s*)+$/i', '', $body);
 
         $isLandscape = $orientation === 'landscape';
+        $useBorder   = (bool) ($perizinan->jenisPerizinan->use_border ?? false);
 
-        // Padding: pakai preset jika ada, kalau tidak, default proporsional per orientasi
-        $padding = ($preset && ($preset->margin_top || $preset->margin_bottom || $preset->margin_left || $preset->margin_right))
-            ? $this->getContentPadding($preset, $orientation)
-            : ($isLandscape ? '1.5cm 2cm' : '1.5cm 1.5cm');
+        // Pada F4 Landscape (lebar ~278mm), kolom label 35%-38% (dirancang untuk Portrait)
+        // membuat ":" terlalu jauh ke tengah; rapikan menjadi 25% agar tabel proporsional.
+        if ($isLandscape) {
+            $body = preg_replace('/\bwidth:\s*(?:35|38)%\s*;/i', 'width: 25%;', $body);
+            $body = preg_replace('/\bwidth:\s*(?:56|62)%\s*;/i', 'width: 72%;', $body);
+        }
+
+        // Padding: pakai preset jika ada; jika Bingkai aktif, pastikan masuk safe-area bingkai (min & max)
+        $padding = $this->resolveContentPadding($preset, $orientation, $useBorder);
 
         // Karena .print-page menggunakan box-sizing: border-box, padding sudah termasuk
         // di dalam min-height. Untuk browser (!$forPdf), kunci lebar & tinggi fisik F4
@@ -139,18 +163,18 @@ class RenderHtmlAction
 
         $pageCss = $this->buildPageCss($paperSize, $orientation, $forPdf);
 
-        // Tipografi F4/Folio yang konsisten antara PDF dan Browser Preview/Print
+        // Tipografi F4/Folio yang seimbang & rapat (Remove Space After Paragraph)
         if ($forPdf) {
-            $fontSize   = $isLandscape ? '9pt' : '10pt';
-            $lineHeight = '1.12';
+            $fontSize   = $isLandscape ? '10.5pt' : '10.5pt';
+            $lineHeight = $isLandscape ? '1.15' : '1.16';
         } else {
-            $fontSize   = $isLandscape ? '9.5pt' : '10.5pt';
-            $lineHeight = '1.15';
+            $fontSize   = $isLandscape ? '10.8pt' : '10.8pt';
+            $lineHeight = $isLandscape ? '1.16' : '1.18';
         }
 
         $watermarkHtml = $this->buildWatermarkHtml($perizinan, $paperSize, $isLandscape, $overlayPos);
 
-        return $this->buildDocument($pageCss, $fontSize, $lineHeight, $pageHeightCss, $pageWidthCss, $bodyHeightCss, $overlayPos, $padding, $watermarkHtml, $body);
+        return $this->buildDocument($pageCss, $fontSize, $lineHeight, $pageHeightCss, $pageWidthCss, $bodyHeightCss, $overlayPos, $padding, $watermarkHtml, $body, $isLandscape, $useBorder);
     }
 
     /* =====================================================================
@@ -167,8 +191,84 @@ class RenderHtmlAction
         string $overlayPos,
         string $padding,
         string $watermarkHtml,
-        string $body
+        string $body,
+        bool $isLandscape = false,
+        bool $useBorder = false
     ): string {
+        $pMarginBottom = '0';
+        $tableMarginBottom = $isLandscape ? '4px' : '4px';
+        $tdPadding = $isLandscape ? '1.5px 3px' : '1.5px 3px';
+        $hrMargin = $isLandscape ? '4px 0 8px 0' : '3px 0 6px 0';
+
+        // Posisikan QR di dalam area aman bingkai jika bingkai aktif (fallback ketika tidak ada kolom kosong di baris TTD)
+        $qrLeft = $useBorder ? ($isLandscape ? '27mm' : '25mm') : '14mm';
+        $qrBottom = $useBorder ? ($isLandscape ? '23mm' : '25mm') : '10mm';
+
+        // Pada F4 Landscape (lebar 330mm, tinggi area isi ~171mm saat pakai bingkai), jaga proporsi
+        // kop surat, judul, tabel data, dan tanda tangan agar seimbang & mengisi bidang F4 dengan rapi.
+        $landscapeNormalizationCss = $isLandscape ? '
+        .print-content hr {
+            margin: ' . $hrMargin . ' !important;
+            border: none !important;
+            border-top: 3px solid #000 !important;
+            border-bottom: 1px solid #000 !important;
+            height: 2px !important;
+            background: transparent !important;
+        }
+        .print-content p {
+            margin: 0 !important;
+        }
+        .print-content img {
+            max-height: 68px;
+            width: auto;
+        }
+        .print-content .print-qr-inline img {
+            width: 19mm !important;
+            height: 19mm !important;
+            max-height: none !important;
+        }
+        .print-content [style*="font-size: 17pt"],
+        .print-content [style*="font-size:17pt"],
+        .print-content [style*="font-size: 16pt"],
+        .print-content [style*="font-size:16pt"] {
+            font-size: 16pt !important;
+        }
+        .print-content [style*="font-size: 15pt"],
+        .print-content [style*="font-size:15pt"],
+        .print-content [style*="font-size: 14pt"],
+        .print-content [style*="font-size:14pt"] {
+            font-size: 13pt !important;
+        }
+        .print-content [style*="font-size: 13pt"],
+        .print-content [style*="font-size:13pt"] {
+            font-size: 12pt !important;
+        }
+        .print-content [style*="font-size: 11.5pt"],
+        .print-content [style*="font-size:11.5pt"],
+        .print-content [style*="font-size: 11pt"],
+        .print-content [style*="font-size:11pt"] {
+            font-size: ' . $fontSize . ' !important;
+        }
+        .print-content [style*="margin-bottom: 20px"],
+        .print-content [style*="margin-bottom:20px"],
+        .print-content [style*="margin-bottom: 15px"],
+        .print-content [style*="margin-bottom:15px"],
+        .print-content [style*="margin-bottom: 10px"],
+        .print-content [style*="margin-bottom:10px"] {
+            margin-bottom: 6px !important;
+        }
+        .print-content table:last-of-type {
+            margin-top: 10px !important;
+        }
+        .print-content [style*="height: 70px"],
+        .print-content [style*="height:70px"] {
+            height: 50px !important;
+        }
+        .print-content [style*="height: 55px"],
+        .print-content [style*="height:55px"] {
+            height: 46px !important;
+        }' : '';
+
         return '<!DOCTYPE html>
 <html lang="id">
 <head>
@@ -214,23 +314,56 @@ class RenderHtmlAction
         figure.image img { display: inline-block !important; margin: 0 auto !important; max-width: 100%; height: auto; }
 
         p {
-            clear: both; margin-top: 0; margin-bottom: 4px;
+            clear: both; margin-top: 0 !important; margin-bottom: ' . $pMarginBottom . ' !important;
+            padding: 0;
             text-align: justify; line-height: ' . $lineHeight . ' !important;
             orphans: 3; widows: 3;
         }
         p:last-child { margin-bottom: 0 !important; }
 
+        ol, ul {
+            margin: 2px 0 !important;
+            padding-left: 18px;
+        }
+        li {
+            margin: 0 !important;
+            line-height: ' . $lineHeight . ' !important;
+        }
+
         h1, h2, h3, h4 {
-            margin-top: 4px !important; margin-bottom: 4px !important;
+            margin-top: 0 !important; margin-bottom: 2px !important;
+            line-height: 1.12 !important;
             letter-spacing: 0.2px;
+        }
+
+        hr {
+            margin: ' . $hrMargin . ' !important;
         }
 
         table {
             border-collapse: collapse; width: 100%; max-width: 100% !important;
-            margin-bottom: 4px; page-break-inside: avoid;
+            margin-top: 2px !important; margin-bottom: ' . $tableMarginBottom . ' !important; page-break-inside: avoid;
         }
         tr { page-break-inside: avoid !important; page-break-after: auto; }
-        td { vertical-align: top; padding: 1.5px 3px; border: none; word-wrap: break-word; }
+        td, th { vertical-align: top; padding: ' . $tdPadding . ' !important; border: none; word-wrap: break-word; line-height: ' . $lineHeight . ' !important; }
+
+        .print-qr-inline {
+            display: inline-block;
+            text-align: center;
+            vertical-align: middle;
+            font-family: Arial, sans-serif;
+            font-size: 6.5pt;
+            line-height: 1.05;
+            color: #333;
+        }
+        .print-qr-inline img {
+            width: 17mm !important;
+            height: 17mm !important;
+            max-height: none !important;
+            display: block;
+            margin: 0 auto 1mm auto;
+        }
+        .print-qr-inline span { display: block; margin-top: 0.5mm; }
 
         .signature-block {
             margin-top: 5px;
@@ -248,23 +381,24 @@ class RenderHtmlAction
 
         .print-qr-floating {
             position: ' . $overlayPos . ';
-            left: 12mm;
-            bottom: 8mm;
+            left: ' . $qrLeft . ';
+            bottom: ' . $qrBottom . ';
             z-index: 30;
-            width: 24mm;
+            width: 22mm;
             text-align: center;
             font-family: Arial, sans-serif;
-            font-size: 6.8pt;
+            font-size: 6pt;
             line-height: 1.05;
             color: #333;
         }
         .print-qr-floating img {
-            width: 16mm !important;
-            height: 16mm !important;
+            width: 14mm !important;
+            height: 14mm !important;
             display: block;
-            margin: 0 auto 1.5mm auto;
+            margin: 0 auto 1mm auto;
         }
-        .print-qr-floating span { display: block; margin-top: 1mm; }
+        .print-qr-floating span { display: block; margin-top: 0.5mm; }
+        ' . $landscapeNormalizationCss . '
     </style>
 </head>
 <body>
@@ -287,9 +421,8 @@ class RenderHtmlAction
         }
 
         $isLandscape = $orientation === 'landscape';
-        $padding = ($preset && ($preset->margin_top || $preset->margin_bottom || $preset->margin_left || $preset->margin_right))
-            ? $this->getContentPadding($preset, $orientation)
-            : ($isLandscape ? '1.0cm 2.5cm 0.5cm 2.5cm' : '2.5cm 3cm 1.5cm 3cm');
+        $useBorder = (bool) ($perizinan->jenisPerizinan->use_border ?? false);
+        $padding = $this->resolveContentPadding($preset, $orientation, $useBorder);
 
         $patched = preg_replace_callback('/@page\s*[^{]*\{([^}]*)\}/i', function ($m) use ($newSize) {
             $inner = preg_replace('/size\s*:[^;]+;?/i', '', $m[1]);
@@ -394,20 +527,38 @@ class RenderHtmlAction
         return 15.0; // fallback aman
     }
 
-    private function getContentPadding($preset, string $orientation): string
+    private function resolveContentPadding(?CetakPreset $preset, string $orientation, bool $useBorder): string
     {
-        $isLandscape = $orientation === 'landscape';
+        $orientKey = $orientation === 'landscape' ? 'landscape' : 'portrait';
+        $hasPreset = $preset && ($preset->margin_top || $preset->margin_bottom || $preset->margin_left || $preset->margin_right);
 
-        if ($preset) {
-            $mt = $preset->margin_top ?? ($isLandscape ? 1.0 : 2.5);
-            $mr = $preset->margin_right ?? ($isLandscape ? 2.5 : 3.0);
-            $mb = $preset->margin_bottom ?? ($isLandscape ? 0.5 : 1.5);
-            $ml = $preset->margin_left ?? ($isLandscape ? 2.5 : 3.0);
-
-            return "{$mt}cm {$mr}cm {$mb}cm {$ml}cm";
+        if ($hasPreset) {
+            $mt = (float) ($preset->margin_top ?? ($orientKey === 'landscape' ? 1.5 : 1.8));
+            $mr = (float) ($preset->margin_right ?? ($orientKey === 'landscape' ? 2.2 : 2.0));
+            $mb = (float) ($preset->margin_bottom ?? ($orientKey === 'landscape' ? 1.5 : 1.8));
+            $ml = (float) ($preset->margin_left ?? ($orientKey === 'landscape' ? 2.2 : 2.0));
+        } elseif ($useBorder) {
+            $safe = self::BORDER_SAFE_MARGINS_CM[$orientKey];
+            return "{$safe['top']}cm {$safe['right']}cm {$safe['bottom']}cm {$safe['left']}cm";
+        } else {
+            return $orientKey === 'landscape' ? '1.5cm 2.2cm 1.5cm 2.2cm' : '1.6cm 2.0cm 1.6cm 2.0cm';
         }
 
-        return $isLandscape ? '1.0cm 2.5cm 0.5cm 2.5cm' : '2.5cm 3cm 1.5cm 3cm';
+        if ($useBorder) {
+            $safe = self::BORDER_SAFE_MARGINS_CM[$orientKey];
+            $maxSafe = self::BORDER_MAX_MARGINS_CM[$orientKey];
+            $mt = min(max($mt, $safe['top']), $maxSafe['top']);
+            $mr = min(max($mr, $safe['right']), $maxSafe['right']);
+            $mb = min(max($mb, $safe['bottom']), $maxSafe['bottom']);
+            $ml = min(max($ml, $safe['left']), $maxSafe['left']);
+        }
+
+        return "{$mt}cm {$mr}cm {$mb}cm {$ml}cm";
+    }
+
+    private function getContentPadding($preset, string $orientation): string
+    {
+        return $this->resolveContentPadding($preset, $orientation, false);
     }
 
     /* =====================================================================
@@ -477,7 +628,7 @@ class RenderHtmlAction
         $opacity = number_format(max(0, min(1, $dinas->watermark_opacity ?? 0.07)), 2);
         $size = self::PAPER_SIZES[$paperSize] ?? self::PAPER_SIZES['F4'];
         $paperHeightMm = $isLandscape ? $size['w_mm'] : $size['h_mm'];
-        $wmBoxMm = 140.0;
+        $wmBoxMm = $isLandscape ? 115.0 : 140.0;
         $topMm = number_format(max(($paperHeightMm - $wmBoxMm) / 2, 10.0), 1, '.', '');
 
         return '

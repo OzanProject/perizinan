@@ -7,11 +7,11 @@
 .document-editor__editable {
     background: white;
     border: 1px solid #d3d3d3;
-    padding: 1.5cm 1.5cm;
+    padding: 1.6cm 2.0cm;
     /* Samakan tipografi dasar dengan RenderHtmlAction agar editor & hasil cetak F4 selaras */
     font-family: 'Times New Roman', Times, serif;
     font-size: 10.5pt;
-    line-height: 1.15;
+    line-height: 1.22;
     color: black;
     overflow: visible;
     position: relative;
@@ -19,6 +19,10 @@
     transition: all 0.3s ease;
     min-height: auto !important;
     /* TinyMCE uses its own height management */
+}
+
+.document-editor__editable.has-border {
+    padding: 2.5cm 2.4cm 2.4cm 2.4cm !important;
 }
 
 .document-editor__editable:focus {
@@ -36,7 +40,9 @@
 .paper-a4-landscape {
     width: 297mm;
     min-height: 210mm;
-    padding: 1.5cm 2cm !important;
+    padding: 1.5cm 2.2cm !important;
+    font-size: 10pt;
+    line-height: 1.16;
 }
 
 .paper-f4-portrait {
@@ -47,13 +53,20 @@
 .paper-f4-landscape {
     width: 330mm;
     min-height: 215mm;
-    padding: 1.5cm 2cm !important;
+    padding: 1.5cm 2.2cm !important;
+    font-size: 10pt;
+    line-height: 1.16;
 }
 
-/* Spasi Paragraf Rapat */
+.paper-a4-landscape.has-border,
+.paper-f4-landscape.has-border {
+    padding: 2.2cm 2.6cm 2.2cm 2.6cm !important;
+}
+
+/* Spasi Paragraf Rapat (Remove Space After Paragraph) */
 .document-editor__editable p {
     margin-top: 0 !important;
-    margin-bottom: 4px !important;
+    margin-bottom: 0 !important;
     line-height: 1.15 !important;
 }
 
@@ -61,17 +74,18 @@
 .document-editor__editable h2,
 .document-editor__editable h3,
 .document-editor__editable h4 {
-    margin-top: 5px !important;
-    margin-bottom: 5px !important;
+    margin-top: 0 !important;
+    margin-bottom: 2px !important;
+    line-height: 1.12 !important;
 }
 
 .document-editor__editable table {
-    margin-bottom: 10px !important;
+    margin-bottom: 4px !important;
 }
 
 .document-editor__editable td,
 .document-editor__editable th {
-    padding: 2px 4px !important;
+    padding: 1px 4px !important;
     line-height: 1.15 !important;
     border: 1px dashed #ccc;
     /* Tampilkan border dashed tipis saat di editor agar mudah dilihat */

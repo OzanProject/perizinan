@@ -7,6 +7,7 @@ use App\Models\Perizinan;
 use App\Models\CetakPreset;
 use App\Services\DocumentRenderService;
 use App\Enums\PerizinanStatus;
+use App\Services\DocxTemplateService;
 use App\Services\PerizinanWorkflowService;
 use App\Services\NomorSuratService;
 use Illuminate\Http\Request;
@@ -20,17 +21,20 @@ class PenerbitanController extends Controller
   protected $nomorSuratService;
   protected $renderHtmlAction;
   protected $generatePdfAction;
+  protected $docxTemplateService;
 
   public function __construct(
     PerizinanWorkflowService $workflowService,
     NomorSuratService $nomorSuratService,
     \App\Actions\Perizinan\RenderHtmlAction $renderHtmlAction,
-    \App\Actions\Perizinan\GeneratePdfAction $generatePdfAction
+    \App\Actions\Perizinan\GeneratePdfAction $generatePdfAction,
+    DocxTemplateService $docxTemplateService
   ) {
     $this->workflowService = $workflowService;
     $this->nomorSuratService = $nomorSuratService;
     $this->renderHtmlAction = $renderHtmlAction;
     $this->generatePdfAction = $generatePdfAction;
+    $this->docxTemplateService = $docxTemplateService;
   }
 
   private function scopeByRole($query)
@@ -159,7 +163,12 @@ class PenerbitanController extends Controller
     $orientation = strtolower($request->query('orientation') ?: ($perizinan->jenisPerizinan->orientation ?: ($preset->orientation ?? 'portrait')));
 
     // Dimensi kertas dalam mm (F4 = 215 x 330 mm)
-    $paperDims = ['A4' => ['w' => 210, 'h' => 297], 'F4' => ['w' => 215, 'h' => 330], 'A3' => ['w' => 297, 'h' => 420]];
+    $paperDims = [
+      'A4' => ['w' => 210, 'h' => 297],
+      'F4' => ['w' => 215, 'h' => 330],
+      'A3' => ['w' => 297, 'h' => 420],
+      'LETTER' => ['w' => 215.9, 'h' => 279.4],
+    ];
     $dims = $paperDims[$paperSize] ?? $paperDims['F4'];
 
     // Landscape: tukar lebar & tinggi
@@ -206,9 +215,10 @@ class PenerbitanController extends Controller
 
     html, body {
         width: ' . $bodyW . ' !important;
-        height: auto !important;
+        height: ' . $bodyH . ' !important;
         margin: 0 !important;
         padding: 0 !important;
+        overflow: hidden !important;
         background: #fff !important;
         -webkit-print-color-adjust: exact !important;
         print-color-adjust: exact !important;
@@ -220,7 +230,11 @@ class PenerbitanController extends Controller
 
     .print-page {
         width: ' . $bodyW . ' !important;
+        height: ' . $bodyH . ' !important;
+        min-height: ' . $bodyH . ' !important;
+        max-height: ' . $bodyH . ' !important;
         max-width: 100% !important;
+        overflow: hidden !important;
         margin: 0 auto !important;
         box-shadow: none !important;
         page-break-after: avoid !important;
@@ -255,7 +269,8 @@ window.addEventListener("load", function() {
   private function buildPrintGuidanceBanner(string $orientation, string $paperSize): string
   {
     $orientLabel = $orientation === 'landscape' ? 'Landscape' : 'Portrait';
-    $sizeDesc = $paperSize === 'F4' ? 'F4 / Folio (215 x 330 mm)' : $paperSize;
+    $f4Dims = $orientation === 'landscape' ? '330 × 215 mm' : '215 × 330 mm';
+    $sizeDesc = $paperSize === 'F4' ? "F4 / Folio ({$f4Dims})" : $paperSize;
 
     return '
 <div id="print-guidance" style="
@@ -270,7 +285,7 @@ window.addEventListener("load", function() {
         <span style="font-size:20px;">🖨️</span>
         <div>
             <strong style="font-size:14px;">Siap Cetak: ' . $sizeDesc . ' · ' . $orientLabel . '</strong><br>
-            <span style="opacity:0.9; font-size:12px;">Di dialog Print Chrome: pilih Paper size <strong>F4 / Legal (215×330mm)</strong>, Layout <strong>' . $orientLabel . '</strong>, Margins <strong>None (Tanpa Margin)</strong>, Scale <strong>100%</strong>.</span>
+            <span style="opacity:0.9; font-size:12px;">Di dialog Print Chrome: pilih Paper size <strong>F4 / Folio (' . $f4Dims . ')</strong>, Layout <strong>' . $orientLabel . '</strong>, Margins <strong>None (Tanpa Margin)</strong>, Scale <strong>100%</strong>.</span>
         </div>
     </div>
     <div style="display:flex; align-items:center; gap:8px;">
@@ -312,61 +327,33 @@ window.addEventListener("load", function() {
     if ($perizinan->jenisPerizinan && $perizinan->jenisPerizinan->template_word_path) {
       $templatePath = storage_path('app/public/' . $perizinan->jenisPerizinan->template_word_path);
       if (file_exists($templatePath)) {
-        $template = new \PhpOffice\PhpWord\TemplateProcessor($templatePath);
-
-        $template->setValue('NOMOR_SURAT', $perizinan->nomor_surat ?? '-');
-        $template->setValue('NAMA_LEMBAGA', $perizinan->lembaga->nama_lembaga ?? '-');
-        $template->setValue('NPSN', $perizinan->lembaga->npsn ?? '-');
-        $template->setValue('ALAMAT_LEMBAGA', $perizinan->lembaga->alamat ?? '-');
-        $template->setValue('TANGGAL_TERBIT', $perizinan->tanggal_terbit ? $perizinan->tanggal_terbit->translatedFormat('d F Y') : '-');
-        $template->setValue('MASA_BERLAKU', $perizinan->masa_berlaku ? $perizinan->masa_berlaku->translatedFormat('d F Y') : '-');
-
-        $dinas = $perizinan->dinas;
-        if ($dinas) {
-          $template->setValue('KOTA_DINAS', $dinas->kota ?? '');
-          $template->setValue('ALAMAT_DINAS', $dinas->alamat ?? '');
-          $template->setValue('PIMPINAN_NAMA', $dinas->nama_pimpinan ?? '');
-          $template->setValue('PIMPINAN_NIP', $dinas->nip_pimpinan ?? '');
-          $template->setValue('PIMPINAN_JABATAN', $dinas->jabatan_pimpinan ?? '');
-          $template->setValue('PIMPINAN_PANGKAT', $dinas->pangkat_pimpinan ?? '');
-        }
-
-        if (is_array($perizinan->data)) {
-          foreach ($perizinan->data as $key => $value) {
-            $valStr = is_string($value) ? $value : (is_array($value) ? implode(', ', $value) : json_encode($value));
-            $template->setValue('DATA:' . strtoupper($key), $valStr);
-          }
-        }
-
-        if ($perizinan->qr_file && file_exists(storage_path('app/public/qr_codes/' . $perizinan->qr_file))) {
-          try {
-            $template->setImageValue('QR_CODE', [
-              'path' => storage_path('app/public/qr_codes/' . $perizinan->qr_file),
-              'width' => 80,
-              'height' => 80,
-              'ratio' => false
-            ]);
-          } catch (\Exception $e) {
-          }
-        }
+        $populated = $this->docxTemplateService->populate($perizinan, $templatePath);
+        $template = $populated['processor'];
+        $tempFiles = $populated['tempFiles'];
 
         $filename = "{$lembaga}_{$jenis}_{$tanggal}.docx";
         $filename = preg_replace('/[^A-Za-z0-9_\-\.]/', '_', $filename);
-        $tempPath = storage_path('app/public/temp/' . $filename);
+        $tempPath = $this->docxTemplateService->makeTempFilePath('word_export_', 'docx');
 
-        if (!file_exists(storage_path('app/public/temp'))) {
-          mkdir(storage_path('app/public/temp'), 0755, true);
+        try {
+          $template->saveAs($tempPath);
+        } finally {
+          foreach ($tempFiles as $tf) {
+            if ($tf && file_exists($tf)) {
+              @unlink($tf);
+            }
+          }
         }
 
-        $template->saveAs($tempPath);
-        return response()->download($tempPath)->deleteFileAfterSend(true);
+        return response()->download($tempPath, $filename)->deleteFileAfterSend(true);
       }
     }
 
     // 2. Fallback: Gunakan raw HTML wrapper (Hindari RenderHtmlAction karena CSS strict-nya merusak MS Word)
     $finalHtml = $perizinan->replaceVariables(false);
     $finalHtml = $this->embedLocalImagesAsBase64($finalHtml);
-    $qrBlock = $this->buildWordQrBlock($perizinan);
+    $hasInlineQr = str_contains($finalHtml, 'print-qr-inline') || str_contains($finalHtml, 'print-qr-floating');
+    $qrBlock = $hasInlineQr ? '' : $this->buildWordQrBlock($perizinan);
 
     // --- Tentukan ukuran kertas & orientasi dengan hierarki YANG SAMA seperti jalur PDF ---
     $preset = \App\Models\CetakPreset::where('dinas_id', $perizinan->dinas_id)
@@ -384,15 +371,24 @@ window.addEventListener("load", function() {
     $pageW = $isLandscape ? $dims['h'] : $dims['w'];
     $pageH = $isLandscape ? $dims['w'] : $dims['h'];
 
-    // Margin: pakai preset kalau ada, sama seperti default non-preset di RenderHtmlAction
+    // Margin: hormati safe-area bingkai jika aktif, sama seperti RenderHtmlAction
+    $useBorder = (bool) ($perizinan->jenisPerizinan->use_border ?? false);
     if ($preset && ($preset->margin_top || $preset->margin_right || $preset->margin_bottom || $preset->margin_left)) {
-      $mt = $preset->margin_top ?? ($isLandscape ? 1.0 : 2.5);
-      $mr = $preset->margin_right ?? ($isLandscape ? 2.5 : 3.0);
-      $mb = $preset->margin_bottom ?? ($isLandscape ? 0.5 : 1.5);
-      $ml = $preset->margin_left ?? ($isLandscape ? 2.5 : 3.0);
+      $mt = (float) ($preset->margin_top ?? ($isLandscape ? 1.5 : 1.8));
+      $mr = (float) ($preset->margin_right ?? ($isLandscape ? 2.2 : 2.0));
+      $mb = (float) ($preset->margin_bottom ?? ($isLandscape ? 1.5 : 1.8));
+      $ml = (float) ($preset->margin_left ?? ($isLandscape ? 2.2 : 2.0));
+      if ($useBorder) {
+        $mt = max($mt, $isLandscape ? 2.2 : 2.5);
+        $mr = max($mr, $isLandscape ? 2.6 : 2.4);
+        $mb = max($mb, $isLandscape ? 2.2 : 2.4);
+        $ml = max($ml, $isLandscape ? 2.6 : 2.4);
+      }
       $marginCss = "{$mt}cm {$mr}cm {$mb}cm {$ml}cm";
+    } elseif ($useBorder) {
+      $marginCss = $isLandscape ? '2.2cm 2.6cm 2.2cm 2.6cm' : '2.5cm 2.4cm 2.4cm 2.4cm';
     } else {
-      $marginCss = $isLandscape ? '1.5cm 2cm' : '1.5cm 1.5cm';
+      $marginCss = $isLandscape ? '1.5cm 2.2cm' : '1.6cm 2.0cm';
     }
 
     $fontSize = $isLandscape ? '9.5pt' : '10.5pt';
@@ -423,8 +419,8 @@ window.addEventListener("load", function() {
  
         body { font-family: "Times New Roman", serif; font-size: ' . $fontSize . '; line-height: 1.15; }
         table { border-collapse: collapse; width: 100%; }
-        td { vertical-align: top; }
-        p { text-align: justify; margin: 0 0 4px 0; }
+        td { vertical-align: top; padding: 1px 3px; line-height: 1.15; }
+        p { text-align: justify; margin: 0; mso-margin-top-alt: 0pt; mso-margin-bottom-alt: 0pt; line-height: 1.15; }
         .print-qr-floating { margin-top: 20px; }
       </style>
     </head>
@@ -509,20 +505,10 @@ window.addEventListener("load", function() {
    */
   private function buildWordQrBlock(Perizinan $perizinan): string
   {
-    // Belum ada QR sama sekali di record ini (kemungkinan besar penyebab "QR tidak muncul" —
-    // bukan soal render, tapi memang belum di-generate). Tampilkan catatan kecil supaya
-    // kelihatan jelas alasannya alih-alih diam-diam kosong.
-    if (!$perizinan->qr_file) {
+    $dataUri = $this->docxTemplateService->getQrDataUri($perizinan);
+    if (!$dataUri) {
       return '<p style="font-size:8pt; color:#888; margin-top:10px;">[QR code belum tersedia untuk dokumen ini]</p>';
     }
-
-    $path = storage_path('app/public/qr_codes/' . $perizinan->qr_file);
-    if (!file_exists($path)) {
-      return '<p style="font-size:8pt; color:#888; margin-top:10px;">[QR code tidak ditemukan di: qr_codes/' . e($perizinan->qr_file) . ']</p>';
-    }
-
-    $ext = pathinfo($path, PATHINFO_EXTENSION) ?: 'png';
-    $dataUri = 'data:image/' . $ext . ';base64,' . base64_encode(file_get_contents($path));
 
     // Tabel 1 baris 1 kolom, rata kanan, lebar tetap — cara paling aman untuk MS Word
     // menempatkan gambar di posisi yang konsisten tanpa position:absolute/float.
@@ -632,8 +618,21 @@ window.addEventListener("load", function() {
   {
     $this->authorize('verify', $perizinan);
 
-    // Kirim Sertifikat ke Step selanjutnya (Misal Cetak -> Selesai)
-    $this->workflowService->transitionTo($perizinan, PerizinanStatus::SIAP_DIAMBIL, 'Sertifikat telah dicetak dan siap diambil.');
+    if (in_array($perizinan->status, [PerizinanStatus::SIAP_DIAMBIL->value, PerizinanStatus::SELESAI->value], true)) {
+      return response()->json([
+        'success' => false,
+        'message' => 'Sertifikat sudah dirilis sebelumnya.'
+      ], 422);
+    }
+
+    try {
+      $this->workflowService->transitionTo($perizinan, PerizinanStatus::SIAP_DIAMBIL, 'Sertifikat telah dicetak dan siap diambil.');
+    } catch (\Exception $e) {
+      return response()->json([
+        'success' => false,
+        'message' => $e->getMessage()
+      ], 422);
+    }
 
     return response()->json([
       'success' => true,

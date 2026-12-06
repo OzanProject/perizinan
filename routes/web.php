@@ -58,10 +58,6 @@ Route::middleware('auth')->group(function () {
     Route::group(['prefix' => 'super-admin', 'as' => 'super_admin.', 'middleware' => ['role:super_admin|bidang_dikmas|bidang_paud']], function () {
         Route::get('/dashboard', [\App\Http\Controllers\Backend\DashboardController::class, 'index'])->name('dashboard');
 
-        // Manajemen Lembaga
-        Route::delete('lembaga/bulk-destroy', [\App\Http\Controllers\Backend\SuperAdmin\LembagaController::class, 'bulkDestroy'])->name('lembaga.bulk_destroy');
-        Route::resource('lembaga', \App\Http\Controllers\Backend\SuperAdmin\LembagaController::class);
-
         Route::get('/perizinan', [\App\Http\Controllers\Backend\SuperAdmin\PerizinanController::class, 'index'])->name('perizinan.index');
         Route::get('/perizinan/{perizinan}', [\App\Http\Controllers\Backend\SuperAdmin\PerizinanController::class, 'show'])->name('perizinan.show');
         Route::get('/perizinan/{perizinan}/finalisasi', [\App\Http\Controllers\Backend\SuperAdmin\PerizinanController::class, 'showFinalisasi'])->name('perizinan.finalisasi');
@@ -72,23 +68,6 @@ Route::middleware('auth')->group(function () {
         Route::post('perizinan/{perizinan}/revision', [App\Http\Controllers\Backend\SuperAdmin\PerizinanController::class, 'needRevision'])->name('perizinan.revision');
         Route::post('perizinan/{perizinan}/reject', [App\Http\Controllers\Backend\SuperAdmin\PerizinanController::class, 'reject'])->name('perizinan.reject');
         Route::post('/perizinan/{perizinan}/discussion', [\App\Http\Controllers\Backend\PerizinanDiscussionController::class, 'store'])->name('perizinan.discussion.store');
-
-        // Master Data: Jenis Perizinan
-        Route::delete('jenis-perizinan/bulk-destroy', [\App\Http\Controllers\Backend\SuperAdmin\JenisPerizinanController::class, 'bulkDestroy'])->name('jenis_perizinan.bulk_destroy');
-        Route::resource('jenis-perizinan', \App\Http\Controllers\Backend\SuperAdmin\JenisPerizinanController::class)->names('jenis_perizinan');
-        Route::get('jenis-perizinan/{jenisPerizinan}/template', [\App\Http\Controllers\Backend\SuperAdmin\JenisPerizinanTemplateController::class, 'edit'])->name('jenis_perizinan.template');
-        Route::post('jenis-perizinan/{jenisPerizinan}/template', [\App\Http\Controllers\Backend\SuperAdmin\JenisPerizinanTemplateController::class, 'update'])->name('jenis_perizinan.template.update');
-        Route::get('jenis-perizinan/{jenisPerizinan}/syarat', [\App\Http\Controllers\Backend\SuperAdmin\JenisPerizinanSyaratController::class, 'index'])->name('jenis_perizinan.syarat.index');
-        Route::post('jenis-perizinan/{jenisPerizinan}/syarat', [\App\Http\Controllers\Backend\SuperAdmin\JenisPerizinanSyaratController::class, 'store'])->name('jenis_perizinan.syarat.store');
-        Route::put('jenis-perizinan/{jenisPerizinan}/syarat/{syarat}', [\App\Http\Controllers\Backend\SuperAdmin\JenisPerizinanSyaratController::class, 'update'])->name('jenis_perizinan.syarat.update');
-        Route::delete('jenis-perizinan/{jenisPerizinan}/syarat/{syarat}', [\App\Http\Controllers\Backend\SuperAdmin\JenisPerizinanSyaratController::class, 'destroy'])->name('jenis_perizinan.syarat.destroy');
-
-        // Form Builder
-        Route::get('jenis-perizinan/{jenisPerizinan}/form', [\App\Http\Controllers\Backend\SuperAdmin\JenisPerizinanFormController::class, 'edit'])->name('jenis_perizinan.form');
-        Route::post('jenis-perizinan/{jenisPerizinan}/form', [\App\Http\Controllers\Backend\SuperAdmin\JenisPerizinanFormController::class, 'update'])->name('jenis_perizinan.form.update');
-
-        // Master Data: Jenjang Pendidikan
-        Route::resource('jenjang', \App\Http\Controllers\Backend\SuperAdmin\JenjangController::class)->except('show', 'create', 'edit');
 
         // Pengguna
         Route::resource('users', \App\Http\Controllers\Backend\SuperAdmin\UserController::class);
@@ -111,29 +90,49 @@ Route::middleware('auth')->group(function () {
             Route::get('/{perizinan}/export-word', [\App\Http\Controllers\Backend\SuperAdmin\PenerbitanController::class, 'exportWord'])->name('export_word');
             Route::get('/{perizinan}/export-excel', [\App\Http\Controllers\Backend\SuperAdmin\PenerbitanController::class, 'exportExcel'])->name('export_excel');
             Route::get('/{perizinan}/finalisasi', [\App\Http\Controllers\Backend\SuperAdmin\PenerbitanController::class, 'finalisasi'])->name('finalisasi');
-
-            // Preset & Layout
-
         });
 
-        // Settings
-        Route::get('/settings', [\App\Http\Controllers\Backend\SuperAdmin\SettingController::class, 'index'])->name('settings.index');
-        Route::post('/settings/profile', [\App\Http\Controllers\Backend\SuperAdmin\SettingController::class, 'updateProfile'])->name('settings.profile.update');
-        Route::post('/settings/app', [\App\Http\Controllers\Backend\SuperAdmin\SettingController::class, 'updateApp'])->name('settings.app.update');
-        Route::post('/settings/security', [\App\Http\Controllers\Backend\SuperAdmin\SettingController::class, 'updateSecurity'])->name('settings.security.update');
-        Route::post('/settings/cache-clear', [\App\Http\Controllers\Backend\SuperAdmin\SettingController::class, 'clearCache'])->name('settings.cache.clear');
-        Route::post('/settings/backup', [\App\Http\Controllers\Backend\SuperAdmin\SettingController::class, 'backupDb'])->name('settings.backup');
-        Route::post('/settings/restore', [\App\Http\Controllers\Backend\SuperAdmin\SettingController::class, 'restoreDb'])->name('settings.restore');
-        Route::post('/settings/delete-image', [\App\Http\Controllers\Backend\SuperAdmin\SettingController::class, 'deleteImage'])->name('settings.delete_image');
-        Route::post('/settings/smtp', [\App\Http\Controllers\Backend\SuperAdmin\SettingController::class, 'updateSmtp'])->name('settings.smtp.update');
-        Route::post('/settings/smtp-test', [\App\Http\Controllers\Backend\SuperAdmin\SettingController::class, 'testEmail'])->name('settings.smtp.test');
+        // Fitur khusus Super Admin Dinas
+        Route::middleware('role:super_admin')->group(function () {
+            // Manajemen Lembaga
+            Route::delete('lembaga/bulk-destroy', [\App\Http\Controllers\Backend\SuperAdmin\LembagaController::class, 'bulkDestroy'])->name('lembaga.bulk_destroy');
+            Route::resource('lembaga', \App\Http\Controllers\Backend\SuperAdmin\LembagaController::class);
 
-        // Landing Page settings
-        Route::get('/landing-page', [\App\Http\Controllers\Backend\SuperAdmin\LandingPageController::class, 'index'])->name('landing_page.index');
-        Route::post('/landing-page', [\App\Http\Controllers\Backend\SuperAdmin\LandingPageController::class, 'update'])->name('landing_page.update');
+            // Master Data: Jenis Perizinan
+            Route::delete('jenis-perizinan/bulk-destroy', [\App\Http\Controllers\Backend\SuperAdmin\JenisPerizinanController::class, 'bulkDestroy'])->name('jenis_perizinan.bulk_destroy');
+            Route::resource('jenis-perizinan', \App\Http\Controllers\Backend\SuperAdmin\JenisPerizinanController::class)->names('jenis_perizinan');
+            Route::get('jenis-perizinan/{jenisPerizinan}/template', [\App\Http\Controllers\Backend\SuperAdmin\JenisPerizinanTemplateController::class, 'edit'])->name('jenis_perizinan.template');
+            Route::post('jenis-perizinan/{jenisPerizinan}/template', [\App\Http\Controllers\Backend\SuperAdmin\JenisPerizinanTemplateController::class, 'update'])->name('jenis_perizinan.template.update');
+            Route::get('jenis-perizinan/{jenisPerizinan}/syarat', [\App\Http\Controllers\Backend\SuperAdmin\JenisPerizinanSyaratController::class, 'index'])->name('jenis_perizinan.syarat.index');
+            Route::post('jenis-perizinan/{jenisPerizinan}/syarat', [\App\Http\Controllers\Backend\SuperAdmin\JenisPerizinanSyaratController::class, 'store'])->name('jenis_perizinan.syarat.store');
+            Route::put('jenis-perizinan/{jenisPerizinan}/syarat/{syarat}', [\App\Http\Controllers\Backend\SuperAdmin\JenisPerizinanSyaratController::class, 'update'])->name('jenis_perizinan.syarat.update');
+            Route::delete('jenis-perizinan/{jenisPerizinan}/syarat/{syarat}', [\App\Http\Controllers\Backend\SuperAdmin\JenisPerizinanSyaratController::class, 'destroy'])->name('jenis_perizinan.syarat.destroy');
 
-        Route::resource('downloads', \App\Http\Controllers\Backend\SuperAdmin\DownloadController::class)->except('show');
+            // Form Builder
+            Route::get('jenis-perizinan/{jenisPerizinan}/form', [\App\Http\Controllers\Backend\SuperAdmin\JenisPerizinanFormController::class, 'edit'])->name('jenis_perizinan.form');
+            Route::post('jenis-perizinan/{jenisPerizinan}/form', [\App\Http\Controllers\Backend\SuperAdmin\JenisPerizinanFormController::class, 'update'])->name('jenis_perizinan.form.update');
 
+            // Master Data: Jenjang Pendidikan
+            Route::resource('jenjang', \App\Http\Controllers\Backend\SuperAdmin\JenjangController::class)->except('show', 'create', 'edit');
+
+            // Settings
+            Route::get('/settings', [\App\Http\Controllers\Backend\SuperAdmin\SettingController::class, 'index'])->name('settings.index');
+            Route::post('/settings/profile', [\App\Http\Controllers\Backend\SuperAdmin\SettingController::class, 'updateProfile'])->name('settings.profile.update');
+            Route::post('/settings/app', [\App\Http\Controllers\Backend\SuperAdmin\SettingController::class, 'updateApp'])->name('settings.app.update');
+            Route::post('/settings/security', [\App\Http\Controllers\Backend\SuperAdmin\SettingController::class, 'updateSecurity'])->name('settings.security.update');
+            Route::post('/settings/cache-clear', [\App\Http\Controllers\Backend\SuperAdmin\SettingController::class, 'clearCache'])->name('settings.cache.clear');
+            Route::post('/settings/backup', [\App\Http\Controllers\Backend\SuperAdmin\SettingController::class, 'backupDb'])->name('settings.backup');
+            Route::post('/settings/restore', [\App\Http\Controllers\Backend\SuperAdmin\SettingController::class, 'restoreDb'])->name('settings.restore');
+            Route::post('/settings/delete-image', [\App\Http\Controllers\Backend\SuperAdmin\SettingController::class, 'deleteImage'])->name('settings.delete_image');
+            Route::post('/settings/smtp', [\App\Http\Controllers\Backend\SuperAdmin\SettingController::class, 'updateSmtp'])->name('settings.smtp.update');
+            Route::post('/settings/smtp-test', [\App\Http\Controllers\Backend\SuperAdmin\SettingController::class, 'testEmail'])->name('settings.smtp.test');
+
+            // Landing Page settings
+            Route::get('/landing-page', [\App\Http\Controllers\Backend\SuperAdmin\LandingPageController::class, 'index'])->name('landing_page.index');
+            Route::post('/landing-page', [\App\Http\Controllers\Backend\SuperAdmin\LandingPageController::class, 'update'])->name('landing_page.update');
+
+            Route::resource('downloads', \App\Http\Controllers\Backend\SuperAdmin\DownloadController::class)->except('show');
+        });
     });
 });
 

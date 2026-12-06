@@ -357,6 +357,15 @@
 
 @push('scripts')
     <script>
+        function escapeHtml(value) {
+            return String(value ?? '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
         $(document).ready(function () {
             $('#track-btn').click(function (e) {
                 e.preventDefault();
@@ -384,34 +393,35 @@
                                     discussionHtml = `
                                                                         <div class="mt-3 p-3 bg-primary/5 rounded-lg border border-primary/10">
                                                                             <p class="text-[10px] text-primary uppercase font-black mb-1">Catatan Terbaru</p>
-                                                                            <p class="text-sm text-slate-700 dark:text-slate-300 font-medium mb-1">"${item.latest_discussion.message}"</p>
-                                                                            <p class="text-[10px] text-slate-400 font-bold">${item.latest_discussion.user} • ${item.latest_discussion.date}</p>
+                                                                            <p class="text-sm text-slate-700 dark:text-slate-300 font-medium mb-1">"${escapeHtml(item.latest_discussion.message)}"</p>
+                                                                            <p class="text-[10px] text-slate-400 font-bold">${escapeHtml(item.latest_discussion.user)} • ${escapeHtml(item.latest_discussion.date)}</p>
                                                                         </div>
                                                                     `;
                                 }
 
+                                const statusColor = /^[a-z0-9_-]+$/i.test(item.status_color || '') ? item.status_color : 'secondary';
                                 const card = `
                                                                     <div class="p-6 bg-white dark:bg-slate-800 rounded-2xl shadow-lg border-l-4 border-primary animate-in fade-in slide-in-from-top-4 duration-500">
                                                                         <div class="flex justify-between items-start mb-4">
                                                                             <div>
                                                                                 <h5 class="text-xs font-black uppercase tracking-widest text-primary mb-1">Status Pengajuan</h5>
-                                                                                <h4 class="text-lg font-bold text-slate-900 dark:text-white">${item.lembaga}</h4>
+                                                                                <h4 class="text-lg font-bold text-slate-900 dark:text-white">${escapeHtml(item.lembaga)}</h4>
                                                                             </div>
-                                                                            <span class="px-3 py-1 rounded-full text-[10px] font-black uppercase bg-${item.status_color}/10 text-${item.status_color}">${item.status}</span>
+                                                                            <span class="px-3 py-1 rounded-full text-[10px] font-black uppercase bg-${statusColor}/10 text-${statusColor}">${escapeHtml(item.status)}</span>
                                                                         </div>
                                                                         <div class="grid grid-cols-2 gap-4 mb-4">
                                                                             <div>
                                                                                 <p class="text-[10px] text-slate-400 uppercase font-bold">Jenis Izin</p>
-                                                                                <p class="text-sm font-semibold dark:text-slate-200">${item.jenis}</p>
+                                                                                <p class="text-sm font-semibold dark:text-slate-200">${escapeHtml(item.jenis)}</p>
                                                                             </div>
                                                                             <div>
                                                                                 <p class="text-[10px] text-slate-400 uppercase font-bold">Tanggal</p>
-                                                                                <p class="text-sm font-semibold dark:text-slate-200">${item.tanggal}</p>
+                                                                                <p class="text-sm font-semibold dark:text-slate-200">${escapeHtml(item.tanggal)}</p>
                                                                             </div>
                                                                         </div>
                                                                         <div class="bg-slate-50 dark:bg-slate-900/50 p-3 rounded-lg border border-slate-100 dark:border-slate-700 line-clamp-2">
                                                                             <p class="text-[10px] text-slate-400 uppercase font-bold mb-1">Keterangan</p>
-                                                                            <p class="text-sm text-slate-600 dark:text-slate-400 italic">"${item.keterangan}"</p>
+                                                                            <p class="text-sm text-slate-600 dark:text-slate-400 italic">"${escapeHtml(item.keterangan)}"</p>
                                                                         </div>
                                                                         ${discussionHtml}
                                                                     </div>

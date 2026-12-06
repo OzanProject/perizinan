@@ -36,6 +36,8 @@ class JenisPerizinanController extends Controller
 
     public function update(UpdateJenisPerizinanRequest $request, JenisPerizinan $jenisPerizinan)
     {
+        abort_if($jenisPerizinan->dinas_id !== Auth::user()->dinas_id, 403);
+
         $jenisPerizinan->update([
             'nama' => $request->nama,
             'kode' => $request->kode,
@@ -50,6 +52,8 @@ class JenisPerizinanController extends Controller
 
     public function destroy(JenisPerizinan $jenisPerizinan)
     {
+        abort_if($jenisPerizinan->dinas_id !== Auth::user()->dinas_id, 403);
+
         $jenisPerizinan->delete();
         return back()->with('success', 'Jenis perizinan berhasil dihapus.');
     }

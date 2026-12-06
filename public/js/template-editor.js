@@ -76,6 +76,14 @@ const TemplateEditor = (function() {
         // Border Checkbox
         const borderCheckbox = document.getElementById('use-border-checkbox');
         if (borderCheckbox) {
+            const syncBorderClass = (isChecked) => {
+                const canvas = document.getElementById('editor-canvas');
+                if (canvas) {
+                    canvas.classList.toggle('has-border', !!isChecked);
+                }
+            };
+            syncBorderClass(borderCheckbox.checked);
+
             borderCheckbox.addEventListener('change', function() {
                 const isChecked = this.checked;
                 const overlay = document.getElementById('frame-overlay');
@@ -85,6 +93,7 @@ const TemplateEditor = (function() {
                 if (overlay) overlay.style.display = isChecked ? 'block' : 'none';
                 if (frameGroup) frameGroup.style.display = isChecked ? 'flex' : 'none';
                 if (borderInput) borderInput.value = isChecked ? '1' : '0';
+                syncBorderClass(isChecked);
             });
         }
 
@@ -255,15 +264,18 @@ const TemplateEditor = (function() {
             const borderCb = document.getElementById('use-border-checkbox');
             const borderInput = document.getElementById('use-border-input');
             const frameOl = document.getElementById('frame-overlay');
+            const canvasEl = document.getElementById('editor-canvas');
 
             if (preset.use_border) {
                 if (borderCb) borderCb.checked = true;
                 if (borderInput) borderInput.value = '1';
                 if (frameOl) frameOl.style.display = 'block';
+                if (canvasEl) canvasEl.classList.add('has-border');
             } else {
                 if (borderCb) borderCb.checked = false;
                 if (borderInput) borderInput.value = '0';
                 if (frameOl) frameOl.style.display = 'none';
+                if (canvasEl) canvasEl.classList.remove('has-border');
             }
 
             if (typeof $ !== 'undefined') {

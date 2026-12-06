@@ -18,6 +18,7 @@ class JenisPerizinan extends Model
     'masa_berlaku_unit',
     'deskripsi',
     'template_html',
+    'template_word_path',
     'use_border',
     'paper_size',
     'orientation',
@@ -31,6 +32,7 @@ class JenisPerizinan extends Model
     'form_config' => 'array',
     'is_active' => 'boolean',
     'use_border' => 'boolean',
+    'use_watermark' => 'boolean',
   ];
 
   public function dinas()

@@ -216,6 +216,10 @@ class PerizinanController extends Controller
   {
     $this->authorize('verify', $perizinan);
 
+    if (in_array($perizinan->status, [PerizinanStatus::SIAP_DIAMBIL->value, PerizinanStatus::SELESAI->value], true)) {
+      return back()->with('warning', 'Sertifikat sudah dirilis dan bersifat immutable.');
+    }
+
     // Validasi yang lebih ketat, pastikan mimes terisi untuk mencegah upload shell/script
     $validated = $request->validate([
       'nomor_surat' => 'required|string|max:255',

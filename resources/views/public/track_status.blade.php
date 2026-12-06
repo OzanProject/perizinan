@@ -90,6 +90,15 @@
 
 @push('scripts')
   <script>
+    function escapeHtml(value) {
+      return String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
     $(document).ready(function () {
       $('#track-btn').click(function (e) {
         e.preventDefault();
@@ -138,26 +147,27 @@
                   discussionHtml = `
                       <div class="mt-8 p-6 bg-slate-50 dark:bg-slate-900 rounded-[2rem] border border-slate-100 dark:border-slate-700 relative">
                           <div class="absolute -top-3 left-8 px-3 py-1 bg-white dark:bg-slate-800 rounded-full border border-slate-100 dark:border-slate-700 text-[8px] font-black uppercase text-primary tracking-widest">Diskusi Terakhir</div>
-                          <p class="text-sm text-slate-700 dark:text-slate-300 font-medium mb-3 italic">"${item.latest_discussion.message}"</p>
-                          <p class="text-[10px] text-slate-400 font-bold uppercase tracking-tighter">${item.latest_discussion.user} • ${item.latest_discussion.date}</p>
+                          <p class="text-sm text-slate-700 dark:text-slate-300 font-medium mb-3 italic">"${escapeHtml(item.latest_discussion.message)}"</p>
+                          <p class="text-[10px] text-slate-400 font-bold uppercase tracking-tighter">${escapeHtml(item.latest_discussion.user)} • ${escapeHtml(item.latest_discussion.date)}</p>
                       </div>
                     `;
                 }
 
+                const statusColor = /^[a-z0-9_-]+$/i.test(item.status_color || '') ? item.status_color : 'secondary';
                 const cardHtml = `
                     <div class="group bg-white dark:bg-slate-800 rounded-[3rem] p-8 md:p-12 shadow-2xl border border-slate-100 dark:border-slate-700 hover:border-primary transition-all duration-500 animate__animated animate__fadeInUp" style="animation-delay: ${idx * 0.1}s">
                       <div class="flex flex-col sm:flex-row justify-between items-start gap-6 mb-12">
                           <div>
-                              <div class="text-[10px] font-black text-primary uppercase tracking-[0.2em] mb-3">#${item.id} • ${item.tanggal}</div>
-                              <h4 class="text-2xl md:text-3xl font-black text-slate-900 dark:text-white leading-tight tracking-tighter capitalize mb-2">${item.lembaga}</h4>
+                              <div class="text-[10px] font-black text-primary uppercase tracking-[0.2em] mb-3">#${escapeHtml(item.id)} • ${escapeHtml(item.tanggal)}</div>
+                              <h4 class="text-2xl md:text-3xl font-black text-slate-900 dark:text-white leading-tight tracking-tighter capitalize mb-2">${escapeHtml(item.lembaga)}</h4>
                               <div class="flex items-center gap-2 text-slate-500 dark:text-slate-400 font-bold text-sm">
                                   <span class="material-symbols-outlined text-lg">description</span>
-                                  ${item.jenis}
+                                  ${escapeHtml(item.jenis)}
                               </div>
                           </div>
-                          <div class="px-6 py-2.5 rounded-full text-xs font-black uppercase bg-${item.status_color}/10 text-${item.status_color} border border-${item.status_color}/20 flex items-center gap-2 shadow-sm">
-                              <span class="size-2 rounded-full bg-${item.status_color} ${item.status_code === 'diajukan' ? 'animate-pulse' : ''}"></span>
-                              ${item.status}
+                          <div class="px-6 py-2.5 rounded-full text-xs font-black uppercase bg-${statusColor}/10 text-${statusColor} border border-${statusColor}/20 flex items-center gap-2 shadow-sm">
+                              <span class="size-2 rounded-full bg-${statusColor} ${item.status_code === 'diajukan' ? 'animate-pulse' : ''}"></span>
+                              ${escapeHtml(item.status)}
                           </div>
                       </div>
 
@@ -201,7 +211,7 @@
                               <span class="material-symbols-outlined text-primary text-xl">info</span>
                               <h5 class="text-xs font-black text-slate-900 dark:text-white uppercase tracking-widest">Ringkasan Status</h5>
                           </div>
-                          <p class="text-slate-600 dark:text-slate-400 text-base leading-relaxed italic">"${item.keterangan}"</p>
+                          <p class="text-slate-600 dark:text-slate-400 text-base leading-relaxed italic">"${escapeHtml(item.keterangan)}"</p>
                       </div>
 
                       ${discussionHtml}
@@ -209,7 +219,7 @@
                       <div class="mt-12 pt-8 border-t border-slate-50 dark:border-slate-700 flex justify-between items-center">
                           <div>
                               <p class="text-[9px] text-slate-400 font-bold uppercase tracking-widest mb-1">Nomor Pengajuan</p>
-                              <code class="text-sm font-black text-slate-700 dark:text-slate-200">#${item.id}</code>
+                              <code class="text-sm font-black text-slate-700 dark:text-slate-200">#${escapeHtml(item.id)}</code>
                           </div>
                           ${item.is_ready ? `
                           <div class="flex items-center gap-3 bg-emerald-500/10 text-emerald-500 px-6 py-3 rounded-2xl animate-bounce">

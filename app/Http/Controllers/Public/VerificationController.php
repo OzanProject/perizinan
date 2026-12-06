@@ -56,7 +56,10 @@ class VerificationController extends Controller
     }
 
     if ($perizinan->pdf_path && \Illuminate\Support\Facades\Storage::disk('local')->exists($perizinan->pdf_path)) {
-      return response()->download(storage_path('app/' . $perizinan->pdf_path));
+      return \Illuminate\Support\Facades\Storage::disk('local')->download(
+        $perizinan->pdf_path,
+        basename($perizinan->pdf_path)
+      );
     }
 
     // Jika belum ada file fisik, generate on the fly

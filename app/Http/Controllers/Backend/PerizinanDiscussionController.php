@@ -12,8 +12,10 @@ class PerizinanDiscussionController extends Controller
 {
   public function store(Request $request, Perizinan $perizinan)
   {
+    $this->authorize('view', $perizinan);
+
     $request->validate([
-      'message' => 'required|string',
+      'message' => 'required|string|max:2000',
     ]);
 
     $perizinan->discussions()->create([

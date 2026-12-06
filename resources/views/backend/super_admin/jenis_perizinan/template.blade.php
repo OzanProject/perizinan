@@ -194,6 +194,8 @@
                     class="fas fa-barcode text-primary mr-1"></i> NPSN</button>
                 <button data-insert-var="[ALAMAT_LEMBAGA]" class="btn btn-outline-dark btn-sm mb-1 mr-1 var-btn"><i
                     class="fas fa-map text-primary mr-1"></i> Alamat Lembaga</button>
+                <button data-insert-var="[QR_CODE]" class="btn btn-outline-dark btn-sm mb-1 mr-1 var-btn"><i
+                    class="fas fa-qrcode text-primary mr-1"></i> QR Verifikasi</button>
               </div>
 
               <div class="col-md-4 mb-3">

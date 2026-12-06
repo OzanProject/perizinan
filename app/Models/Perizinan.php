@@ -214,13 +214,24 @@ class Perizinan extends Model
 
     // (Watermark dan Border telah dipindahkan ke RenderHtmlAction agar dinamis dan tidak merusak layout HTML)
 
-    // ── QR floating (pojok kiri bawah, hanya jika belum ada di template) ────
+    // ── QR code: sejajarkan lurus dengan blok Kepala Dinas / TTD jika belum ada [QR_CODE] ──
     if ($qrImage && !str_contains($template, '[QR_CODE]') && !str_contains($template, $qrCodeBase64)) {
-      $template .= '
-        <div class="print-qr-floating">
+      $inlineQr = '
+        <div class="print-qr-inline" style="display:inline-block;text-align:center;font-family:Arial,sans-serif;font-size:6.5pt;line-height:1.05;color:#333;">
           ' . $qrImage . '
-          <span>Scan untuk<br>Verifikasi Asli</span>
+          <span style="display:block;margin-top:2px;">Scan untuk<br>Verifikasi Asli</span>
         </div>';
+
+      $injectedTemplate = $this->injectQrIntoSignatureRow($template, $inlineQr, $globalVars['[PIMPINAN_NAMA]']);
+      if ($injectedTemplate !== null) {
+        $template = $injectedTemplate;
+      } else {
+        $template .= '
+          <div class="print-qr-floating">
+            ' . $qrImage . '
+            <span>Scan untuk<br>Verifikasi Asli</span>
+          </div>';
+      }
     }
 
     if ($wrap) {
@@ -414,6 +425,60 @@ class Perizinan extends Model
       str_contains($namaIzin, 'pkbm')                                   => 'images/bingkai-pkbm.jpg',
       default                                                            => $dinas->watermark_border_img ?: null,
     };
+  }
+
+  /** Sisipkan QR Code ke kolom kosong di samping tanda tangan Kepala Dinas agar sejajar (lurus) */
+  private function injectQrIntoSignatureRow(string $template, string $inlineQr, string $pimpinanNama): ?string
+  {
+    $injected = false;
+
+    // Gunakan pola bebas-backtrack pada tag <tr> agar tidak gagal (pcre.backtrack_limit)
+    // saat template memiliki gambar base64 berukuran besar (mis. LOGO_DINAS di kop surat).
+    $result = preg_replace_callback(
+      '/<tr\b[^>]*>[^<]*(?:<(?!\/?(?:tr|table)\b)[^<]*)*<\/tr>/is',
+      function ($rowMatch) use (&$injected, $inlineQr, $pimpinanNama) {
+        if ($injected) {
+          return $rowMatch[0];
+        }
+
+        $rowHtml = $rowMatch[0];
+        $rowHasSignature = ($pimpinanNama && $pimpinanNama !== '............................' && stripos($rowHtml, $pimpinanNama) !== false)
+          || stripos($rowHtml, 'NIP.') !== false
+          || stripos($rowHtml, 'KEPALA') !== false;
+
+        if (!$rowHasSignature) {
+          return $rowHtml;
+        }
+
+        // Cari semua <td> kosong di baris tanda tangan (mendukung spasi, &nbsp;, UTF-8 NBSP \xc2\xa0, dan <br>)
+        if (!preg_match_all('/<td\b([^>]*)>(?:\s|\xc2\xa0|&nbsp;|<br\s*\/?>)*<\/td>/is', $rowHtml, $emptyCells, PREG_OFFSET_CAPTURE)) {
+          return $rowHtml;
+        }
+
+        // Gunakan cell kosong terakhir sebelum blok TTD agar QR berada tepat di sebelah TTD
+        $lastIndex = count($emptyCells[0]) - 1;
+        $fullCell = $emptyCells[0][$lastIndex][0];
+        $cellOffset = $emptyCells[0][$lastIndex][1];
+        $attrs = $emptyCells[1][$lastIndex][0];
+        $align = $lastIndex > 0 ? 'center' : 'left';
+        $extraPadding = $lastIndex === 0 ? ' padding-left: 10px;' : '';
+
+        if (preg_match('/style=["\']([^"\']*)["\']/i', $attrs, $styleMatch)) {
+          $mergedStyle = rtrim($styleMatch[1], '; ') . "; vertical-align: middle; text-align: {$align};{$extraPadding}";
+          $newAttrs = preg_replace('/style=["\'][^"\']*["\']/i', 'style="' . $mergedStyle . '"', $attrs, 1);
+        } else {
+          $newAttrs = $attrs . ' style="vertical-align: middle; text-align: ' . $align . ';' . $extraPadding . '"';
+        }
+
+        $replacementCell = '<td' . $newAttrs . '>' . $inlineQr . '</td>';
+        $injected = true;
+
+        return substr_replace($rowHtml, $replacementCell, $cellOffset, strlen($fullCell));
+      },
+      $template
+    );
+
+    return $injected ? $result : null;
   }
 
   /** Fallback jika template belum dikonfigurasi */

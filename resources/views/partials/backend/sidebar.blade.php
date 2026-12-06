@@ -1,19 +1,19 @@
 <aside class="main-sidebar sidebar-dark-primary elevation-4" style="overflow-x: hidden !important;">
-  <a href="{{ Auth::user()->hasRole('super_admin') ? route('super_admin.dashboard') : route('admin_lembaga.dashboard') }}" class="brand-link d-flex align-items-center pb-3 pt-3">
+  <a href="{{ Auth::user()?->hasAnyRole(['super_admin', 'bidang_dikmas', 'bidang_paud']) ? route('super_admin.dashboard') : (Auth::user()?->hasRole('admin_lembaga') ? route('admin_lembaga.dashboard') : route('profile.edit')) }}" class="brand-link d-flex align-items-center pb-3 pt-3">
     
-    @if(Auth::user()->hasRole('super_admin') && Auth::user()->dinas && Auth::user()->dinas->logo)
+    @if(Auth::user()?->hasAnyRole(['super_admin', 'bidang_dikmas', 'bidang_paud']) && Auth::user()?->dinas?->logo)
       <img src="{{ Storage::url(Auth::user()->dinas->logo) }}" alt="Logo" class="brand-image img-circle elevation-3" style="opacity: .8">
-    @elseif(Auth::user()->hasRole('admin_lembaga'))
+    @elseif(Auth::user()?->hasRole('admin_lembaga'))
       <i class="fas fa-school brand-image img-circle elevation-3 mt-1 ml-2 text-white bg-primary p-2" style="font-size: 14px;"></i>
     @else
       <i class="fas fa-certificate brand-image img-circle elevation-3 mt-1 ml-2"></i>
     @endif
     
     <span class="brand-text font-weight-bold" style="white-space: normal; font-size: 13px; line-height: 1.3; max-width: 170px;">
-      @if(Auth::user()->hasRole('super_admin'))
-        {{ Auth::user()->dinas->app_name ?? 'Sistem Izin' }}
+      @if(Auth::user()?->hasAnyRole(['super_admin', 'bidang_dikmas', 'bidang_paud']))
+        {{ Auth::user()?->dinas?->app_name ?? 'Sistem Izin' }}
       @else
-        {{ Auth::user()->lembaga->nama_lembaga ?? 'Sistem Perizinan' }}
+        {{ Auth::user()?->lembaga?->nama_lembaga ?? 'Sistem Perizinan' }}
       @endif
     </span>
   </a>
