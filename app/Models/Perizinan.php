@@ -216,13 +216,9 @@ class Perizinan extends Model
 
     // ── QR code: sejajarkan lurus dengan blok Kepala Dinas / TTD jika belum ada [QR_CODE] ──
     if ($qrImage && !str_contains($template, '[QR_CODE]') && !str_contains($template, $qrCodeBase64)) {
-      $inlineQr = '
-        <div class="print-qr-inline" style="display:inline-block;text-align:center;font-family:Arial,sans-serif;font-size:6.5pt;line-height:1.05;color:#333;">
-          ' . $qrImage . '
-          <span style="display:block;margin-top:2px;">Scan untuk<br>Verifikasi Asli</span>
-        </div>';
+      $inlineQr = self::buildInlineQrHtml($qrImage);
 
-      $injectedTemplate = $this->injectQrIntoSignatureRow($template, $inlineQr, $globalVars['[PIMPINAN_NAMA]']);
+      $injectedTemplate = self::injectQrIntoSignatureRow($template, $inlineQr, $globalVars['[PIMPINAN_NAMA]']);
       if ($injectedTemplate !== null) {
         $template = $injectedTemplate;
       } else {
@@ -427,8 +423,42 @@ class Perizinan extends Model
     };
   }
 
+  /**
+   * Pindahkan blok .print-qr-floating lama (mis. dari snapshot_html yang sudah tersimpan)
+   * ke kolom kosong di samping tanda tangan Kepala Dinas agar tetap sejajar lurus saat dicetak.
+   */
+  public static function migrateFloatingQrToSignatureRow(string $html, string $pimpinanNama = ''): string
+  {
+    if (!str_contains($html, 'print-qr-floating') || str_contains($html, 'print-qr-inline')) {
+      return $html;
+    }
+
+    if (!preg_match('/<div\b[^>]*class=["\'][^"\']*print-qr-floating[^"\']*["\'][^>]*>(.*?)<\/div>/is', $html, $match)) {
+      return $html;
+    }
+
+    if (!preg_match('/<img\b[^>]*>/is', $match[1], $imgMatch)) {
+      return $html;
+    }
+
+    $inlineQr = self::buildInlineQrHtml($imgMatch[0]);
+    $withoutFloating = str_replace($match[0], '', $html);
+    $injected = self::injectQrIntoSignatureRow($withoutFloating, $inlineQr, $pimpinanNama);
+
+    return $injected ?? $html;
+  }
+
+  private static function buildInlineQrHtml(string $qrImgTag): string
+  {
+    return '
+      <div class="print-qr-inline" style="display:inline-block;text-align:center;font-family:Arial,sans-serif;font-size:6.5pt;line-height:1.05;color:#333;">
+        ' . $qrImgTag . '
+        <span style="display:block;margin-top:2px;">Scan untuk<br>Verifikasi Asli</span>
+      </div>';
+  }
+
   /** Sisipkan QR Code ke kolom kosong di samping tanda tangan Kepala Dinas agar sejajar (lurus) */
-  private function injectQrIntoSignatureRow(string $template, string $inlineQr, string $pimpinanNama): ?string
+  private static function injectQrIntoSignatureRow(string $template, string $inlineQr, string $pimpinanNama): ?string
   {
     $injected = false;
 

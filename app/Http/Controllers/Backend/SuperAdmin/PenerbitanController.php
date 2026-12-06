@@ -379,14 +379,14 @@ window.addEventListener("load", function() {
       $mb = (float) ($preset->margin_bottom ?? ($isLandscape ? 1.5 : 1.8));
       $ml = (float) ($preset->margin_left ?? ($isLandscape ? 2.2 : 2.0));
       if ($useBorder) {
-        $mt = max($mt, $isLandscape ? 2.2 : 2.5);
-        $mr = max($mr, $isLandscape ? 2.6 : 2.4);
-        $mb = max($mb, $isLandscape ? 2.2 : 2.4);
-        $ml = max($ml, $isLandscape ? 2.6 : 2.4);
+        $mt = max($mt, $isLandscape ? 2.6 : 2.8);
+        $mr = max($mr, $isLandscape ? 3.0 : 2.6);
+        $mb = max($mb, $isLandscape ? 2.5 : 2.6);
+        $ml = max($ml, $isLandscape ? 3.0 : 2.6);
       }
       $marginCss = "{$mt}cm {$mr}cm {$mb}cm {$ml}cm";
     } elseif ($useBorder) {
-      $marginCss = $isLandscape ? '2.2cm 2.6cm 2.2cm 2.6cm' : '2.5cm 2.4cm 2.4cm 2.4cm';
+      $marginCss = $isLandscape ? '2.6cm 3.0cm 2.5cm 3.0cm' : '2.8cm 2.6cm 2.6cm 2.6cm';
     } else {
       $marginCss = $isLandscape ? '1.5cm 2.2cm' : '1.6cm 2.0cm';
     }

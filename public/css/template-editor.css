@@ -22,7 +22,7 @@
 }
 
 .document-editor__editable.has-border {
-    padding: 2.5cm 2.4cm 2.4cm 2.4cm !important;
+    padding: 2.8cm 2.6cm 2.6cm 2.6cm !important;
 }
 
 .document-editor__editable:focus {
@@ -60,7 +60,7 @@
 
 .paper-a4-landscape.has-border,
 .paper-f4-landscape.has-border {
-    padding: 2.2cm 2.6cm 2.2cm 2.6cm !important;
+    padding: 2.6cm 3.0cm 2.5cm 3.0cm !important;
 }
 
 /* Spasi Paragraf Rapat (Remove Space After Paragraph) */

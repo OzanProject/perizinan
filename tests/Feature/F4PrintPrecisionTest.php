@@ -172,8 +172,8 @@ class F4PrintPrecisionTest extends TestCase
         ]);
 
         $landscapeHtml = app(RenderHtmlAction::class)->handle($perizinan, 'F4', 'landscape', false);
-        // Top/bottom clamped up from 1.0cm to 2.2cm; left/right clamped down from 4.0cm/3.5cm to 2.8cm
-        $this->assertStringContainsString('padding: 2.2cm 2.8cm 2.2cm 2.8cm;', $landscapeHtml);
+        // Top/bottom clamped up from 1.0cm to 2.6cm/2.5cm; left/right clamped down from 4.0cm/3.5cm to 3.2cm
+        $this->assertStringContainsString('padding: 2.6cm 3.2cm 2.5cm 3.2cm;', $landscapeHtml);
         $this->assertStringContainsString('margin-bottom: 0 !important;', $landscapeHtml);
         $this->assertStringContainsString('width: 25%;', $landscapeHtml);
         $this->assertStringContainsString('class="print-qr-inline"', $landscapeHtml);
@@ -183,7 +183,7 @@ class F4PrintPrecisionTest extends TestCase
         $this->assertMatchesRegularExpression('/<tr\b[^>]*>.*?print-qr-inline.*?Dr\. H\. Pimpinan, M\.Pd.*?<\/tr>/is', $landscapeHtml);
 
         $portraitHtml = app(RenderHtmlAction::class)->handle($perizinan, 'F4', 'portrait', false);
-        $this->assertStringContainsString('padding: 2.5cm 2.6cm 2.4cm 2.6cm;', $portraitHtml);
+        $this->assertStringContainsString('padding: 2.8cm 2.8cm 2.6cm 2.8cm;', $portraitHtml);
         $this->assertMatchesRegularExpression('/<tr\b[^>]*>.*?print-qr-inline.*?Dr\. H\. Pimpinan, M\.Pd.*?<\/tr>/is', $portraitHtml);
 
         // Fallback floating QR (template without signature row) still stays inside border safe-area
@@ -209,25 +209,71 @@ class F4PrintPrecisionTest extends TestCase
             'approved_at' => now(),
         ]);
         $fallbackHtml = app(RenderHtmlAction::class)->handle($pNoSig, 'F4', 'landscape', false);
-        $this->assertStringContainsString('left: 27mm;', $fallbackHtml);
-        $this->assertStringContainsString('bottom: 23mm;', $fallbackHtml);
+        $this->assertStringContainsString('left: 31mm;', $fallbackHtml);
+        $this->assertStringContainsString('bottom: 26mm;', $fallbackHtml);
         $this->assertStringNotContainsString('<p>&nbsp;</p>', $fallbackHtml);
 
-        // Verify F4 Landscape PDF with border fits cleanly on 1 single page
-        $pdfHtml = app(RenderHtmlAction::class)->handle($perizinan, 'F4', 'landscape', true);
-        $dompdfWrapper = Pdf::loadHTML($pdfHtml)
-            ->setPaper(RenderHtmlAction::getPaperDimensionsPt('F4'), 'landscape')
-            ->setOptions([
-                'isRemoteEnabled' => true,
-                'isHtml5ParserEnabled' => true,
-                'defaultFont' => 'Times-Roman',
-                'dpi' => 96,
-                'fontHeightRatio' => 0.85,
-            ]);
+        // Verify F4 Landscape PDF with border fits cleanly on 1 single page for PKBM & PAUD
+        foreach ([
+            'backend.super_admin.jenis_perizinan.presets.heregistrasi_pkbm',
+            'backend.super_admin.jenis_perizinan.presets.heregistrasi_paud',
+        ] as $landscapePreset) {
+            $jp->update(['template_html' => view($landscapePreset)->render()]);
+            $perizinan->refresh();
+            $pdfHtml = app(RenderHtmlAction::class)->handle($perizinan, 'F4', 'landscape', true);
+            $dompdfWrapper = Pdf::loadHTML($pdfHtml)
+                ->setPaper(RenderHtmlAction::getPaperDimensionsPt('F4'), 'landscape')
+                ->setOptions([
+                    'isRemoteEnabled' => true,
+                    'isHtml5ParserEnabled' => true,
+                    'defaultFont' => 'Times-Roman',
+                    'dpi' => 96,
+                    'fontHeightRatio' => 0.85,
+                ]);
 
-        $dompdfWrapper->render();
-        $canvas = $dompdfWrapper->getDomPDF()->getCanvas();
-        $this->assertEquals(1, $canvas->get_page_count(), 'F4 Landscape with border spilled beyond 1 page.');
+            $dompdfWrapper->render();
+            $canvas = $dompdfWrapper->getDomPDF()->getCanvas();
+            $this->assertEquals(1, $canvas->get_page_count(), "F4 Landscape with border ({$landscapePreset}) spilled beyond 1 page.");
+        }
+    }
+
+    public function test_existing_snapshot_html_with_floating_qr_migrates_inline_with_signature(): void
+    {
+        $jp = JenisPerizinan::create([
+            'dinas_id' => $this->dinas->id,
+            'nama' => 'Her-Registrasi PAUD Snapshot',
+            'kode' => 'PAUD',
+            'paper_size' => 'F4',
+            'orientation' => 'landscape',
+            'use_border' => true,
+            'border_type' => 'paud',
+            'masa_berlaku_nilai' => 2,
+            'masa_berlaku_unit' => 'Tahun',
+            'template_html' => view('backend.super_admin.jenis_perizinan.presets.heregistrasi_paud')->render(),
+            'is_active' => true,
+        ]);
+
+        $oldSnapshotBody = str_replace(
+            ['[PIMPINAN_NAMA]', '[KOTA_DINAS]', '[TANGGAL_TERBIT]'],
+            ['H. ASEP WAWAN BUDIMAN, S.Pd., M.Si', 'Garut', '06 November 2026'],
+            view('backend.super_admin.jenis_perizinan.presets.heregistrasi_paud')->render()
+        ) . '<div class="print-qr-floating"><img src="data:image/png;base64,AAA" alt="QR Code"><span>Scan untuk<br>Verifikasi Asli</span></div>';
+
+        $perizinan = Perizinan::create([
+            'dinas_id' => $this->dinas->id,
+            'lembaga_id' => $this->lembaga->id,
+            'jenis_perizinan_id' => $jp->id,
+            'status' => PerizinanStatus::SIAP_DIAMBIL->value,
+            'nomor_surat' => '800.1.11.1/4564-Disdik',
+            'snapshot_html' => $oldSnapshotBody,
+            'document_hash' => hash('sha256', $oldSnapshotBody),
+            'tanggal_terbit' => now(),
+            'approved_at' => now(),
+        ]);
+
+        $rendered = app(RenderHtmlAction::class)->handle($perizinan, 'F4', 'landscape', true);
+        $this->assertStringNotContainsString('<div class="print-qr-floating">', $rendered);
+        $this->assertMatchesRegularExpression('/<tr\b[^>]*>.*?print-qr-inline.*?H\. ASEP WAWAN BUDIMAN.*?<\/tr>/is', $rendered);
     }
 
     public function test_three_column_signature_places_qr_inline_between_photo_and_kepala_dinas(): void

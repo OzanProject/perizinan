@@ -39,8 +39,8 @@ class RenderHtmlAction
      * ensuring kop surat, body text, signature, and QR never overlap the frame artwork.
      */
     private const BORDER_SAFE_MARGINS_CM = [
-        'portrait'  => ['top' => 2.5, 'right' => 2.4, 'bottom' => 2.4, 'left' => 2.4],
-        'landscape' => ['top' => 2.2, 'right' => 2.6, 'bottom' => 2.2, 'left' => 2.6],
+        'portrait'  => ['top' => 2.8, 'right' => 2.6, 'bottom' => 2.6, 'left' => 2.6],
+        'landscape' => ['top' => 2.6, 'right' => 3.0, 'bottom' => 2.5, 'left' => 3.0],
     ];
 
     /**
@@ -48,8 +48,8 @@ class RenderHtmlAction
      * (e.g. 4.0cm left) do not crush certificate content into a narrow strip.
      */
     private const BORDER_MAX_MARGINS_CM = [
-        'portrait'  => ['top' => 2.8, 'right' => 2.6, 'bottom' => 2.8, 'left' => 2.6],
-        'landscape' => ['top' => 2.5, 'right' => 2.8, 'bottom' => 2.5, 'left' => 2.8],
+        'portrait'  => ['top' => 3.0, 'right' => 2.8, 'bottom' => 2.8, 'left' => 2.8],
+        'landscape' => ['top' => 2.8, 'right' => 3.2, 'bottom' => 2.8, 'left' => 3.2],
     ];
 
     /**
@@ -118,6 +118,9 @@ class RenderHtmlAction
     ): string {
         $html = $this->patchSnapshotOrientation($snapshot, $paperSize, $orientation, $preset, $forPdf);
 
+        $pimpinanNama = $perizinan->pimpinan_nama ?: ($perizinan->dinas->pimpinan_nama ?? '');
+        $html = Perizinan::migrateFloatingQrToSignatureRow($html, $pimpinanNama);
+
         $watermarkHtml = $this->buildWatermarkHtml($perizinan, $paperSize, $orientation === 'landscape', $forPdf ? 'fixed' : 'absolute');
 
         return preg_replace('/(<div class="print-content">)/i', $watermarkHtml . '$1', $html);
@@ -132,6 +135,10 @@ class RenderHtmlAction
         ?CetakPreset $preset
     ): string {
         $body = !empty($snapshot) ? $snapshot : $perizinan->replaceVariables(false);
+
+        // Migrasi QR floating dari snapshot lama agar tetap sejajar lurus dengan TTD Kepala Dinas
+        $pimpinanNama = $perizinan->pimpinan_nama ?: ($perizinan->dinas->pimpinan_nama ?? '');
+        $body = Perizinan::migrateFloatingQrToSignatureRow($body, $pimpinanNama);
         
         // BANYAK TERJADI: User menekan Enter beberapa kali di editor TinyMCE,
         // menghasilkan <p><br></p> atau <p>&nbsp;</p> yang menambah jarak kosong berlebih.
@@ -142,11 +149,13 @@ class RenderHtmlAction
         $isLandscape = $orientation === 'landscape';
         $useBorder   = (bool) ($perizinan->jenisPerizinan->use_border ?? false);
 
-        // Pada F4 Landscape (lebar ~278mm), kolom label 35%-38% (dirancang untuk Portrait)
-        // membuat ":" terlalu jauh ke tengah; rapikan menjadi 25% agar tabel proporsional.
+        // Pada F4 Landscape (lebar ~270mm), kolom label 30%-38% dan margin-left 60px (dirancang untuk Portrait)
+        // membuat ":" terlalu jauh ke tengah; rapikan menjadi 25% & indentasi 16px agar tabel proporsional.
         if ($isLandscape) {
-            $body = preg_replace('/\bwidth:\s*(?:35|38)%\s*;/i', 'width: 25%;', $body);
-            $body = preg_replace('/\bwidth:\s*(?:56|62)%\s*;/i', 'width: 72%;', $body);
+            $body = preg_replace('/\bwidth:\s*(?:30|32|33|35|38)%\s*;/i', 'width: 25%;', $body);
+            $body = preg_replace('/\bwidth:\s*(?:56|62|65)%\s*;/i', 'width: 72%;', $body);
+            $body = preg_replace('/\bmargin:\s*0\s+0\s+15px\s+60px\s*;/i', 'margin: 4px 0 6px 16px;', $body);
+            $body = preg_replace('/\bwidth:\s*85%\s*;/i', 'width: 97%;', $body);
         }
 
         // Padding: pakai preset jika ada; jika Bingkai aktif, pastikan masuk safe-area bingkai (min & max)
@@ -201,8 +210,8 @@ class RenderHtmlAction
         $hrMargin = $isLandscape ? '4px 0 8px 0' : '3px 0 6px 0';
 
         // Posisikan QR di dalam area aman bingkai jika bingkai aktif (fallback ketika tidak ada kolom kosong di baris TTD)
-        $qrLeft = $useBorder ? ($isLandscape ? '27mm' : '25mm') : '14mm';
-        $qrBottom = $useBorder ? ($isLandscape ? '23mm' : '25mm') : '10mm';
+        $qrLeft = $useBorder ? ($isLandscape ? '31mm' : '27mm') : '14mm';
+        $qrBottom = $useBorder ? ($isLandscape ? '26mm' : '27mm') : '10mm';
 
         // Pada F4 Landscape (lebar 330mm, tinggi area isi ~171mm saat pakai bingkai), jaga proporsi
         // kop surat, judul, tabel data, dan tanda tangan agar seimbang & mengisi bidang F4 dengan rapi.
@@ -219,7 +228,7 @@ class RenderHtmlAction
             margin: 0 !important;
         }
         .print-content img {
-            max-height: 68px;
+            max-height: 60px;
             width: auto;
         }
         .print-content .print-qr-inline img {
