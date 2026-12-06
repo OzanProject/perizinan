@@ -5,41 +5,82 @@
 
 @section('content')
   @push('styles')
-    <link rel="stylesheet" href="{{ asset('css/template-editor.css') }}?v={{ time() }}">
+    <link rel="stylesheet" href="{{ asset('css/template-editor.css') }}?v={{ filemtime(public_path('css/template-editor.css')) }}">
   @endpush
+
+  @php
+    $selectedPaper = strtoupper(old('paper_size', $jenisPerizinan->paper_size ?? $activePreset->paper_size ?? 'F4'));
+    $selectedOrient = strtolower(old('orientation', $jenisPerizinan->orientation ?? $activePreset->orientation ?? 'portrait'));
+    $selectedUseBorder = old('use_border', $jenisPerizinan->use_border ? '1' : '0') == '1';
+    $selectedUseWatermark = old('use_watermark', $jenisPerizinan->use_watermark ? '1' : '0') == '1';
+    $selectedBorderType = old('border_type', $jenisPerizinan->border_type);
+    $initialHtml = old('template_html', $jenisPerizinan->template_html);
+  @endphp
+
   <div class="container-fluid text-dark">
 
     <div class="row mb-3 align-items-center">
-      <div class="col-sm-6 text-center text-sm-left">
-        <h3 class="m-0 font-weight-bold text-dark"><i class="fas fa-file-word text-primary mr-2"></i> Editor Dokumen</h3>
-        <p class="text-muted small mt-1">Desain Template: {{ $jenisPerizinan->nama }}</p>
+      <div class="col-sm-7 text-center text-sm-left">
+        <h3 class="m-0 font-weight-bold text-dark"><i class="fas fa-file-word text-primary mr-2"></i> Editor Dokumen Sertifikat</h3>
+        <p class="text-muted small mt-1 mb-0">Desain Template: <strong>{{ $jenisPerizinan->nama }}</strong></p>
       </div>
+      <div class="col-sm-5 text-center text-sm-right mt-2 mt-sm-0">
+        <a href="{{ route('super_admin.jenis_perizinan.index') }}" class="btn btn-light border btn-sm shadow-sm font-weight-bold">
+          <i class="fas fa-arrow-left mr-1"></i> Kembali ke Daftar
+        </a>
+        <a href="{{ route('super_admin.jenis_perizinan.form', $jenisPerizinan) }}" class="btn btn-outline-dark btn-sm shadow-sm font-weight-bold ml-1">
+          <i class="fab fa-wpforms mr-1"></i> Form Dinamis
+        </a>
+      </div>
+    </div>
+
+    @if(session('error'))
+      <div class="alert alert-danger alert-dismissible fade show shadow-sm" role="alert">
+        <i class="fas fa-exclamation-triangle mr-2"></i> {{ session('error') }}
+        <button type="button" class="close" data-dismiss="alert" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+      </div>
+    @endif
+
+    @if($errors->any())
+      <div class="alert alert-danger alert-dismissible fade show shadow-sm" role="alert">
+        <strong>Gagal menyimpan template:</strong>
+        <ul class="mb-0 mt-1 pl-3">
+          @foreach($errors->all() as $err)
+            <li>{{ $err }}</li>
+          @endforeach
+        </ul>
+        <button type="button" class="close" data-dismiss="alert" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+      </div>
+    @endif
+
+    <div id="tinymce-load-warning" class="alert alert-warning d-none shadow-sm">
+      <i class="fas fa-wifi mr-2"></i> Editor TinyMCE CDN tidak termuat. Anda masih dapat mengedit teks HTML langsung atau muat ulang halaman saat koneksi stabil.
     </div>
 
     <div class="card card-outline card-primary shadow-sm border-0">
 
-      <div class="card-header bg-white py-2 d-flex justify-content-between align-items-center flex-wrap">
-        <div id="toolbar-container" class="mb-2 mb-md-0 flex-grow-1" style="min-height: 40px; overflow-x: auto;">
+      <div class="card-header bg-white py-2 d-flex justify-content-between align-items-center flex-wrap" style="gap: 8px;">
+        <div id="toolbar-container" class="mb-1 mb-md-0 flex-grow-1" style="min-height: 40px; overflow-x: auto;">
         </div>
 
-        <div class="d-flex align-items-center ml-auto flex-wrap">
+        <div class="d-flex align-items-center ml-auto flex-wrap" style="gap: 6px;">
 
-          <div class="custom-control custom-switch custom-switch-off-light custom-switch-on-success mr-2 mt-1"
-            title="Tampilkan logo watermark di tengah PDF">
-            <input type="checkbox" class="custom-control-input" id="use-watermark-checkbox" {{ ($jenisPerizinan->use_watermark ?? false) ? 'checked' : '' }}>
+          <div class="custom-control custom-switch custom-switch-off-light custom-switch-on-success mr-2"
+            title="{{ $watermarkEnabled ? 'Tampilkan logo watermark di tengah PDF' : 'Watermark dinonaktifkan secara global di Pengaturan Dinas' }}">
+            <input type="checkbox" class="custom-control-input" id="use-watermark-checkbox" {{ $selectedUseWatermark ? 'checked' : '' }}>
             <label class="custom-control-label font-weight-bold text-dark small pt-1" for="use-watermark-checkbox"
               style="cursor: pointer;">Logo Watermark</label>
           </div>
 
-          <div class="custom-control custom-switch custom-switch-off-light custom-switch-on-success mr-3 mt-1"
-            title="Tampilkan bingkai pada PDF">
-            <input type="checkbox" class="custom-control-input" id="use-border-checkbox" {{ ($jenisPerizinan->use_border ?? false) ? 'checked' : '' }}>
+          <div class="custom-control custom-switch custom-switch-off-light custom-switch-on-success mr-2"
+            title="Tampilkan bingkai pada PDF (otomatis memberi safe-area)">
+            <input type="checkbox" class="custom-control-input" id="use-border-checkbox" {{ $selectedUseBorder ? 'checked' : '' }}>
             <label class="custom-control-label font-weight-bold text-dark small pt-1" for="use-border-checkbox"
               style="cursor: pointer;">Bingkai</label>
           </div>
 
-          <div class="btn-group btn-group-sm mr-3" id="frame-selector-group"
-            style="display: {{ ($jenisPerizinan->use_border ?? false) ? 'flex' : 'none' }};">
+          <div class="btn-group btn-group-sm mr-2" id="frame-selector-group"
+            style="display: {{ $selectedUseBorder ? 'flex' : 'none' }};">
             <button type="button" class="btn btn-outline-secondary font-weight-bold btn-change-frame" data-frame-type="default"
               id="btn-frame-default">Utama</button>
             <button type="button" class="btn btn-outline-primary font-weight-bold btn-change-frame" data-frame-type="paud"
@@ -48,30 +89,34 @@
               id="btn-frame-lkp">LKP</button>
           </div>
 
-          <select class="form-control form-control-sm font-weight-bold text-dark mr-2" id="paper-size-selector"
-            style="width: 150px;">
-            <option value="a4" {{ strtoupper($jenisPerizinan->paper_size ?? $activePreset->paper_size ?? 'F4') == 'A4' ? 'selected' : '' }}>A4 (21 x 29.7 cm)</option>
-            <option value="f4" {{ strtoupper($jenisPerizinan->paper_size ?? $activePreset->paper_size ?? 'F4') == 'F4' ? 'selected' : '' }}>F4 / Folio (21.5 x 33 cm)</option>
+          <select class="form-control form-control-sm font-weight-bold text-dark" id="paper-size-selector" style="width: 155px;">
+            <option value="f4" {{ $selectedPaper === 'F4' ? 'selected' : '' }}>F4 / Folio (21.5 × 33 cm)</option>
+            <option value="a4" {{ $selectedPaper === 'A4' ? 'selected' : '' }}>A4 (21 × 29.7 cm)</option>
           </select>
 
-          <select class="form-control form-control-sm font-weight-bold text-dark mr-3" id="paper-orientation"
-            style="width: 120px;">
-            <option value="portrait" {{ strtolower($jenisPerizinan->orientation ?? $activePreset->orientation ?? 'portrait') == 'portrait' ? 'selected' : '' }}>Portrait</option>
-            <option value="landscape" {{ strtolower($jenisPerizinan->orientation ?? $activePreset->orientation ?? 'portrait') == 'landscape' ? 'selected' : '' }}>Landscape</option>
+          <select class="form-control form-control-sm font-weight-bold text-dark" id="paper-orientation" style="width: 115px;">
+            <option value="portrait" {{ $selectedOrient === 'portrait' ? 'selected' : '' }}>Portrait</option>
+            <option value="landscape" {{ $selectedOrient === 'landscape' ? 'selected' : '' }}>Landscape</option>
           </select>
 
           <button type="button" id="btn-open-preset" onclick="TemplateEditor.openPresetModal()"
-            class="btn btn-warning btn-sm shadow-sm font-weight-bold mr-2">
+            class="btn btn-warning btn-sm shadow-sm font-weight-bold">
             <i class="fas fa-magic mr-1"></i> Pilih Layout
           </button>
-          
-          <div class="d-inline-block position-relative mr-2">
+
+          <button type="button" id="btn-live-preview"
+            class="btn btn-success btn-sm shadow-sm font-weight-bold" title="Lihat pratinjau hasil cetak F4/PDF secara langsung">
+            <i class="fas fa-eye mr-1"></i> Preview Cetak
+          </button>
+
+          <div class="d-inline-flex align-items-center position-relative">
             <button type="button" class="btn btn-info btn-sm shadow-sm font-weight-bold" onclick="document.getElementById('template_word').click()">
-              <i class="fas fa-file-word mr-1"></i> Upload DOCX Asli
+              <i class="fas fa-file-word mr-1"></i> DOCX
             </button>
             @if($jenisPerizinan->template_word_path)
-            <span class="position-absolute top-0 start-100 translate-middle p-1 bg-success border border-light rounded-circle" style="width:10px; height:10px; right:-2px; top:-2px;" title="DOCX Template Tersedia"></span>
+              <span class="badge badge-success ml-1" title="{{ basename($jenisPerizinan->template_word_path) }}">Aktif</span>
             @endif
+            <span id="docx-selected-name" class="badge badge-primary ml-1 d-none"></span>
           </div>
 
           <button type="button" id="btn-submit-template" class="btn btn-primary btn-sm shadow-sm font-weight-bold px-3">
@@ -82,60 +127,55 @@
 
       <div class="card-body p-0 d-flex flex-column overflow-hidden" style="background-color: #e9ecef;">
 
-        <div class="overflow-auto custom-scrollbar d-flex justify-content-center py-5" id="workspace-container"
-          style="height: 60vh; transition: all 0.3s ease;">
+        <div class="overflow-auto custom-scrollbar d-flex justify-content-center py-4" id="workspace-container"
+          style="height: 62vh; transition: all 0.3s ease;">
 
           <form id="template-form" action="{{ route('super_admin.jenis_perizinan.template.update', $jenisPerizinan) }}"
             method="POST" enctype="multipart/form-data">
             @csrf
             <input type="hidden" name="template_html" id="template-input">
-            <input type="hidden" name="use_border" id="use-border-input"
-              value="{{ $jenisPerizinan->use_border ? '1' : '0' }}">
-            <input type="hidden" name="border_type" id="border-type-input"
-              value="{{ old('border_type', $jenisPerizinan->border_type) }}">
-            <input type="hidden" name="use_watermark" id="use-watermark-input"
-              value="{{ $jenisPerizinan->use_watermark ? '1' : '0' }}">
-            <input type="hidden" name="paper_size" id="paper-size-input"
-              value="{{ old('paper_size', $jenisPerizinan->paper_size ?? $activePreset->paper_size ?? 'F4') }}">
-            <input type="hidden" name="orientation" id="orientation-input"
-              value="{{ old('orientation', $jenisPerizinan->orientation ?? $activePreset->orientation ?? 'portrait') }}">
-            <input type="file" name="template_word" id="template_word" style="display: none;" accept=".docx" onchange="if(this.files.length) alert('File DOCX terpilih: ' + this.files[0].name + '. Jangan lupa klik Simpan!');">
+            <input type="hidden" name="use_border" id="use-border-input" value="{{ $selectedUseBorder ? '1' : '0' }}">
+            <input type="hidden" name="border_type" id="border-type-input" value="{{ $selectedBorderType }}">
+            <input type="hidden" name="use_watermark" id="use-watermark-input" value="{{ $selectedUseWatermark ? '1' : '0' }}">
+            <input type="hidden" name="paper_size" id="paper-size-input" value="{{ $selectedPaper }}">
+            <input type="hidden" name="orientation" id="orientation-input" value="{{ $selectedOrient }}">
+            <input type="file" name="template_word" id="template_word" style="display: none;" accept=".docx">
+
+            @if($jenisPerizinan->template_word_path)
+              <div class="mx-3 mb-2 px-3 py-2 bg-white rounded shadow-sm d-flex align-items-center justify-content-between small">
+                <span>
+                  <i class="fas fa-file-word text-info mr-1"></i>
+                  Template DOCX aktif: <strong>{{ basename($jenisPerizinan->template_word_path) }}</strong>
+                </span>
+                <label class="mb-0 text-danger font-weight-bold" style="cursor: pointer;">
+                  <input type="checkbox" name="remove_template_word" value="1" class="mr-1"> Hapus DOCX saat simpan
+                </label>
+              </div>
+            @endif
 
             <div id="document-wrapper" class="shadow-lg position-relative mx-3"
               style="background: white; transition: all 0.3s ease;">
 
-              @php
-                $namaIzin = strtolower($jenisPerizinan->nama ?? '');
-                // Default frame
-                $overlayUrl = $frameUrl ?? asset('images/default-border.png');
-
-                if (strpos($namaIzin, 'paud') !== false || strpos($namaIzin, 'tk') !== false) {
-                  $overlayUrl = $dinas->watermark_border_paud_img ? asset('storage/' . $dinas->watermark_border_paud_img) : asset('images/bingkai-paud.jpg');
-                } elseif (strpos($namaIzin, 'lkp') !== false || strpos($namaIzin, 'pkbm') !== false) {
-                  $overlayUrl = $frameUrl ?? asset('images/default-border.png');
-                }
-              @endphp
+              <div id="watermark-overlay" style="
+                  position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+                  pointer-events: none; z-index: 0;
+                  opacity: {{ $watermarkOpacity }};
+                  display: {{ ($selectedUseWatermark && $watermarkEnabled) ? 'block' : 'none' }};
+              ">
+                  <img src="{{ $watermarkUrl }}" style="width: {{ $selectedOrient === 'landscape' ? '115mm' : '140mm' }}; height: auto; object-fit: contain;">
+              </div>
 
               <div id="frame-overlay" style="
                   position: absolute; top: 0; left: 0; right: 0; bottom: 0;
                   pointer-events: none; z-index: 2;
-                  background-image: url('{{ $overlayUrl }}');
+                  background-image: url('{{ $framePaths[$selectedBorderType ?: 'default'] ?? $framePaths['default'] }}');
                   background-size: 100% 100%; background-repeat: no-repeat;
                   opacity: {{ $dinas->watermark_border_opacity ?? 0.9 }};
-                  display: {{ ($jenisPerizinan->use_border ?? false) ? 'block' : 'none' }};
+                  display: {{ $selectedUseBorder ? 'block' : 'none' }};
               "></div>
 
-              <div id="watermark-overlay" style="
-                  position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
-                  pointer-events: none; z-index: 11;
-                  opacity: {{ $watermarkOpacity }};
-                  display: {{ ($jenisPerizinan->use_watermark ?? false) ? 'block' : 'none' }};
-              ">
-                  <img src="{{ $watermarkUrl }}" style="width: 300px; height: auto; object-fit: contain;">
-              </div>
-
-              <div id="editor-canvas" class="document-editor__editable paper-f4-portrait" contenteditable="true">
-                {!! $jenisPerizinan->template_html ?? '<div style="text-align:center; padding-top:50px; color:#ccc;"><h2>Kanvas Kosong</h2><p>Klik tombol kuning "Pilih Layout" di atas untuk memulai desain secara otomatis.</p></div>' !!}
+              <div id="editor-canvas" class="document-editor__editable paper-{{ strtolower($selectedPaper) }}-{{ $selectedOrient }} {{ $selectedUseBorder ? 'has-border' : '' }}" contenteditable="true">
+                {!! $initialHtml ?: '<div style="text-align:center; padding-top:50px; color:#ccc;"><h2>Kanvas Kosong</h2><p>Klik tombol kuning "Pilih Layout" di atas untuk memulai desain secara otomatis.</p></div>' !!}
               </div>
             </div>
           </form>
@@ -224,6 +264,7 @@
     </div>
   </div>
 
+  <!-- Modal Pilih Preset -->
   <div class="modal fade" id="presetModal" tabindex="-1" role="dialog" aria-hidden="true">
     <div class="modal-dialog modal-xl" role="document">
       <div class="modal-content border-0 shadow-lg">
@@ -251,7 +292,7 @@
                         <h6 class="font-weight-bold text-dark mb-1">{{ $preset['name'] ?? 'Template' }}</h6>
                         <p class="text-muted small mb-0">{{ $preset['description'] ?? '' }}</p>
                         <div class="mt-2">
-                          <span class="badge badge-light border">{{ $preset['paper_size'] ?? 'A4' }}</span>
+                          <span class="badge badge-light border">{{ $preset['paper_size'] ?? 'F4' }}</span>
                           <span class="badge badge-light border">{{ ucfirst($preset['orientation'] ?? 'Portrait') }}</span>
                           @if($preset['use_border'] ?? false)
                             <span class="badge badge-warning text-dark"><i class="fas fa-border-style"></i> Ada Bingkai</span>
@@ -272,6 +313,33 @@
     </div>
   </div>
 
+  <!-- Modal Live Preview Cetak F4 (Komunikasi 2 Arah Editor ↔ RenderHtmlAction) -->
+  <div class="modal fade" id="livePreviewModal" tabindex="-1" role="dialog" aria-hidden="true">
+    <div class="modal-dialog modal-xl" role="document" style="max-width: 92vw;">
+      <div class="modal-content border-0 shadow-lg">
+        <div class="modal-header bg-dark text-white py-2 px-4 d-flex align-items-center justify-content-between">
+          <div>
+            <h5 class="modal-title font-weight-bold mb-0"><i class="fas fa-print mr-2 text-success"></i> Live Preview Hasil Cetak</h5>
+            <small id="live-preview-meta" class="text-light opacity-75">F4 · Portrait</small>
+          </div>
+          <div class="d-flex align-items-center" style="gap: 8px;">
+            <div class="btn-group btn-group-sm">
+              <button type="button" class="btn btn-outline-light" onclick="TemplateEditor.zoomLivePreview(-0.1)"><i class="fas fa-minus"></i></button>
+              <span class="btn btn-outline-light disabled" id="preview-zoom-text">72%</span>
+              <button type="button" class="btn btn-outline-light" onclick="TemplateEditor.zoomLivePreview(0.1)"><i class="fas fa-plus"></i></button>
+            </div>
+            <button type="button" class="close text-white ml-2" data-dismiss="modal" aria-label="Close">
+              <span aria-hidden="true">&times;</span>
+            </button>
+          </div>
+        </div>
+        <div class="modal-body p-4 bg-secondary overflow-auto text-center" style="height: 80vh;">
+          <iframe id="live-preview-iframe" style="border: none; background: #fff; box-shadow: 0 10px 30px rgba(0,0,0,0.4); transform-origin: top center; display: block; margin: 0 auto;"></iframe>
+        </div>
+      </div>
+    </div>
+  </div>
+
   {{-- TinyMCE & Editor Integration --}}
   @push('scripts')
     <script src="https://cdn.tiny.cloud/1/{{ $dinas->tinymce_api_key ?: env('TINYMCE_API_KEY', 'no-api-key') }}/tinymce/7/tinymce.min.js"
@@ -279,46 +347,17 @@
 
     <script>
       window.TemplateEditorConfig = {
-        tinymceApiKey: "{{ $dinas->tinymce_api_key ?: env('TINYMCE_API_KEY', 'no-api-key') }}",
+        tinymceApiKey: @json($dinas->tinymce_api_key ?: env('TINYMCE_API_KEY', 'no-api-key')),
         logoUrl: @json($logoUrl ?? ''),
         presets: @json($presets ?? []),
-        savedBorderType: '{{ $jenisPerizinan->border_type }}',
-        namaIzin: '{{ strtolower($jenisPerizinan->nama ?? '') }}',
-        framePaths: {
-          'default': '{{ $frameUrl ?? asset('images/default-border.png') }}',
-          'paud': '{{ $dinas->watermark_border_paud_img ? asset('storage/' . $dinas->watermark_border_paud_img) : asset('images/bingkai-paud.jpg') }}',
-          'lkp': '{{ $frameUrl ?? asset('images/default-border.png') }}'
-        }
+        savedBorderType: @json($selectedBorderType),
+        namaIzin: @json(strtolower($jenisPerizinan->nama ?? '')),
+        watermarkEnabled: @json($watermarkEnabled),
+        previewUrl: @json(route('super_admin.jenis_perizinan.template.preview', $jenisPerizinan)),
+        csrfToken: @json(csrf_token()),
+        framePaths: @json($framePaths)
       };
     </script>
-    <script src="{{ asset('js/template-editor.js') }}?v={{ time() }}"></script>
-
-    <script>
-      // Sinkronkan dropdown ukuran kertas & orientasi ke hidden input yang dikirim ke server.
-      // Tanpa ini, perubahan dropdown TIDAK tersimpan karena yang dikirim form adalah hidden input-nya.
-      document.addEventListener('DOMContentLoaded', function () {
-        var sizeSelect   = document.getElementById('paper-size-selector');
-        var sizeInput    = document.getElementById('paper-size-input');
-        var orientSelect = document.getElementById('paper-orientation');
-        var orientInput  = document.getElementById('orientation-input');
-
-        if (sizeSelect && sizeInput) {
-          // Sinkron saat pertama kali load (pastikan hidden input = dropdown)
-          sizeInput.value = sizeSelect.value;
-
-          sizeSelect.addEventListener('change', function () {
-            sizeInput.value = this.value;
-          });
-        }
-
-        if (orientSelect && orientInput) {
-          orientInput.value = orientSelect.value;
-
-          orientSelect.addEventListener('change', function () {
-            orientInput.value = this.value;
-          });
-        }
-      });
-    </script>
+    <script src="{{ asset('js/template-editor.js') }}?v={{ filemtime(public_path('js/template-editor.js')) }}"></script>
   @endpush
 @endsection

@@ -5,20 +5,19 @@
 }
 
 .document-editor__editable {
-    background: white;
+    background: transparent !important;
     border: 1px solid #d3d3d3;
     padding: 1.6cm 2.0cm;
     /* Samakan tipografi dasar dengan RenderHtmlAction agar editor & hasil cetak F4 selaras */
     font-family: 'Times New Roman', Times, serif;
     font-size: 10.5pt;
-    line-height: 1.22;
+    line-height: 1.15;
     color: black;
     overflow: visible;
     position: relative;
     z-index: 1;
     transition: all 0.3s ease;
     min-height: auto !important;
-    /* TinyMCE uses its own height management */
 }
 
 .document-editor__editable.has-border {
@@ -31,7 +30,7 @@
     border-color: #80bdff;
 }
 
-/* UKURAN KERTAS - Menggunakan min-height bukan height */
+/* UKURAN KERTAS - Menggunakan min-height agar TinyMCE fleksibel namun tetap proporsional F4 */
 .paper-a4-portrait {
     width: 210mm;
     min-height: 297mm;
@@ -41,8 +40,8 @@
     width: 297mm;
     min-height: 210mm;
     padding: 1.5cm 2.2cm !important;
-    font-size: 10pt;
-    line-height: 1.16;
+    font-size: 10.5pt;
+    line-height: 1.15;
 }
 
 .paper-f4-portrait {
@@ -54,8 +53,8 @@
     width: 330mm;
     min-height: 215mm;
     padding: 1.5cm 2.2cm !important;
-    font-size: 10pt;
-    line-height: 1.16;
+    font-size: 10.5pt;
+    line-height: 1.15;
 }
 
 .paper-a4-landscape.has-border,
@@ -88,7 +87,6 @@
     padding: 1px 4px !important;
     line-height: 1.15 !important;
     border: 1px dashed #ccc;
-    /* Tampilkan border dashed tipis saat di editor agar mudah dilihat */
 }
 
 .document-editor__editable figure {
@@ -112,6 +110,7 @@
 
 .custom-scrollbar::-webkit-scrollbar {
     width: 6px;
+    height: 6px;
 }
 
 .custom-scrollbar::-webkit-scrollbar-thumb {

@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class StoreJenisPerizinanRequest extends FormRequest
 {
@@ -11,7 +12,7 @@ class StoreJenisPerizinanRequest extends FormRequest
      */
     public function authorize(): bool
     {
-        return true; // We assume authorization is handled via middleware/policies
+        return (bool) $this->user()?->hasRole('super_admin');
     }
 
     /**
@@ -21,13 +22,32 @@ class StoreJenisPerizinanRequest extends FormRequest
      */
     public function rules(): array
     {
+        $dinasId = $this->user()?->dinas_id;
+
         return [
             'nama' => ['required', 'string', 'max:255'],
-            'kode' => ['nullable', 'string', 'max:50'],
-            'masa_berlaku_nilai' => ['required', 'integer', 'min:1'],
+            'kode' => [
+                'nullable',
+                'string',
+                'max:50',
+                Rule::unique('jenis_perizinans', 'kode')->where('dinas_id', $dinasId),
+            ],
+            'masa_berlaku_nilai' => ['required', 'integer', 'min:1', 'max:100'],
             'masa_berlaku_unit' => ['required', 'in:Tahun,Bulan'],
-            'deskripsi' => ['nullable', 'string'],
-            'is_active' => ['nullable'], // Since it's a checkbox, it might be present or not
+            'deskripsi' => ['nullable', 'string', 'max:1000'],
+            'is_active' => ['nullable', 'boolean'],
+        ];
+    }
+
+    public function messages(): array
+    {
+        return [
+            'nama.required' => 'Nama perizinan wajib diisi.',
+            'kode.unique' => 'Kode perizinan sudah digunakan di dinas Anda.',
+            'masa_berlaku_nilai.required' => 'Durasi masa berlaku wajib diisi.',
+            'masa_berlaku_nilai.min' => 'Masa berlaku minimal 1.',
+            'masa_berlaku_nilai.max' => 'Masa berlaku maksimal 100.',
+            'masa_berlaku_unit.in' => 'Satuan masa berlaku harus Tahun atau Bulan.',
         ];
     }
 }

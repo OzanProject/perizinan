@@ -103,6 +103,7 @@ Route::middleware('auth')->group(function () {
             Route::resource('jenis-perizinan', \App\Http\Controllers\Backend\SuperAdmin\JenisPerizinanController::class)->names('jenis_perizinan');
             Route::get('jenis-perizinan/{jenisPerizinan}/template', [\App\Http\Controllers\Backend\SuperAdmin\JenisPerizinanTemplateController::class, 'edit'])->name('jenis_perizinan.template');
             Route::post('jenis-perizinan/{jenisPerizinan}/template', [\App\Http\Controllers\Backend\SuperAdmin\JenisPerizinanTemplateController::class, 'update'])->name('jenis_perizinan.template.update');
+            Route::post('jenis-perizinan/{jenisPerizinan}/template/preview', [\App\Http\Controllers\Backend\SuperAdmin\JenisPerizinanTemplateController::class, 'preview'])->name('jenis_perizinan.template.preview');
             Route::get('jenis-perizinan/{jenisPerizinan}/syarat', [\App\Http\Controllers\Backend\SuperAdmin\JenisPerizinanSyaratController::class, 'index'])->name('jenis_perizinan.syarat.index');
             Route::post('jenis-perizinan/{jenisPerizinan}/syarat', [\App\Http\Controllers\Backend\SuperAdmin\JenisPerizinanSyaratController::class, 'store'])->name('jenis_perizinan.syarat.store');
             Route::put('jenis-perizinan/{jenisPerizinan}/syarat/{syarat}', [\App\Http\Controllers\Backend\SuperAdmin\JenisPerizinanSyaratController::class, 'update'])->name('jenis_perizinan.syarat.update');

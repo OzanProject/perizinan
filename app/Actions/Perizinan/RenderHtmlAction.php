@@ -80,7 +80,7 @@ class RenderHtmlAction
         ini_set('memory_limit', '512M');
         ini_set('max_execution_time', '120');
 
-        $perizinan->load(['lembaga', 'jenisPerizinan', 'dinas']);
+        $perizinan->loadMissing(['lembaga', 'jenisPerizinan', 'dinas']);
 
         $preset = CetakPreset::where('dinas_id', $perizinan->dinas_id)
             ->where('is_active', true)
