@@ -31,9 +31,26 @@ class VerificationController extends Controller
       ]);
     }
 
-    // Recalculate hash on-the-fly to check for database tampering
-    $currentHash = hash('sha256', $perizinan->snapshot_html ?? '');
-    $isValid = ($currentHash === $perizinan->document_hash);
+    $isIssued = in_array($perizinan->status, [
+      \App\Enums\PerizinanStatus::SIAP_DIAMBIL->value,
+      \App\Enums\PerizinanStatus::SELESAI->value,
+    ], true);
+
+    $verificationState = 'pending'; // pending | valid | tampered
+    $currentHash = null;
+
+    if (!empty($perizinan->snapshot_html) && !empty($perizinan->document_hash)) {
+      $currentHash = hash('sha256', $perizinan->snapshot_html);
+      $verificationState = hash_equals($perizinan->document_hash, $currentHash) ? 'valid' : 'tampered';
+    } elseif ($isIssued && !empty($perizinan->document_hash)) {
+      // Dokumen terbit versi lama (sebelum snapshot_html disimpan) tetap valid selama PDF/hash tercatat
+      $currentHash = $perizinan->document_hash;
+      $verificationState = 'valid';
+    } elseif ($isIssued) {
+      $verificationState = 'valid';
+    }
+
+    $isValid = ($verificationState === 'valid');
 
     // Load relations for display
     $perizinan->load(['lembaga', 'jenisPerizinan', 'dinas']);
@@ -41,9 +58,10 @@ class VerificationController extends Controller
     return view('public.verify', [
       'success' => true,
       'isValid' => $isValid,
+      'verificationState' => $verificationState,
       'perizinan' => $perizinan,
       'currentHash' => $currentHash,
-      'storedHash' => $perizinan->document_hash
+      'storedHash' => $perizinan->document_hash,
     ]);
   }
 

@@ -35,14 +35,23 @@ class PerizinanController extends Controller
   public function index(Request $request): View
   {
     $user = Auth::user();
-    $baseScope = $this->scopePerizinanByActor(Perizinan::query(), $user);
+    $isSuperAdmin = $user->hasRole('super_admin');
+    $showTrash = $isSuperAdmin && $request->boolean('trash');
 
-    $statusCounts = (clone $baseScope)
+    $activeScope = $this->scopePerizinanByActor(Perizinan::query(), $user);
+
+    $statusCounts = (clone $activeScope)
       ->select('status', DB::raw('COUNT(*) as total'))
       ->groupBy('status')
       ->pluck('total', 'status');
 
-    $query = (clone $baseScope)->with(['lembaga', 'jenisPerizinan']);
+    $trashedCount = $isSuperAdmin
+      ? Perizinan::onlyTrashed()->where('dinas_id', $user->dinas_id)->count()
+      : 0;
+
+    $query = $showTrash
+      ? Perizinan::onlyTrashed()->where('dinas_id', $user->dinas_id)->with(['lembaga', 'jenisPerizinan'])
+      : (clone $activeScope)->with(['lembaga', 'jenisPerizinan']);
 
     // Pencarian Dinamis (ID, Nomor Surat, Nama Lembaga, NPSN, Jenis Izin)
     if ($request->filled('search')) {
@@ -61,6 +70,12 @@ class PerizinanController extends Controller
     // Filter Jenis Izin
     if ($request->filled('jenis_perizinan_id')) {
       $query->where('jenis_perizinan_id', $request->integer('jenis_perizinan_id'));
+    }
+
+    // Filter Tahun
+    $selectedYear = $request->filled('year') ? (int) $request->input('year') : null;
+    if ($selectedYear) {
+      $query->whereYear('created_at', $selectedYear);
     }
 
     // Filter Rentang Tanggal
@@ -89,19 +104,40 @@ class PerizinanController extends Controller
         'desc'
       ),
       'nomor_asc' => $query->orderByRaw("CASE WHEN nomor_surat IS NULL OR nomor_surat = '' THEN 1 ELSE 0 END, nomor_surat ASC"),
-      default => $query->latest(),
+      default => $showTrash ? $query->orderByDesc('deleted_at') : $query->latest(),
     };
 
-    $perizinans = $query->paginate(15)->withQueryString();
+    $perPage = (int) $request->input('per_page', 15);
+    if (!in_array($perPage, [15, 25, 50, 100], true)) {
+      $perPage = 15;
+    }
+
+    $perizinans = $query->paginate($perPage)->withQueryString();
     $jenisPerizinans = JenisPerizinan::where('dinas_id', $user->dinas_id)
       ->orderBy('nama')
       ->get(['id', 'nama']);
+
+    $yearExpr = DB::getDriverName() === 'sqlite'
+      ? "CAST(strftime('%Y', created_at) AS INTEGER)"
+      : 'YEAR(created_at)';
+
+    $availableYears = (clone $activeScope)
+      ->selectRaw("DISTINCT {$yearExpr} as yr")
+      ->orderByDesc('yr')
+      ->pluck('yr')
+      ->filter()
+      ->values();
 
     return view('backend.super_admin.perizinan.index', compact(
       'perizinans',
       'jenisPerizinans',
       'statusCounts',
-      'sort'
+      'sort',
+      'perPage',
+      'selectedYear',
+      'availableYears',
+      'showTrash',
+      'trashedCount'
     ));
   }
 
@@ -185,7 +221,9 @@ class PerizinanController extends Controller
         ? 'Persetujuan dibatalkan. Pengajuan dikembalikan ke status Perbaikan untuk direvisi oleh lembaga.'
         : 'Persetujuan dibatalkan. Pengajuan dikembalikan ke antrian verifikasi (Diajukan).';
 
-      return back()->with('success', $message);
+      return redirect()
+        ->route('super_admin.perizinan.show', $perizinan)
+        ->with('success', $message);
     } catch (\Exception $e) {
       DB::rollBack();
       Log::error('Gagal membatalkan persetujuan perizinan: ' . $e->getMessage());
@@ -426,10 +464,22 @@ class PerizinanController extends Controller
       'pimpinan_pangkat' => 'nullable|string|max:255',
       'pimpinan_nip' => 'nullable|string|max:255',
       'stempel_img' => 'nullable|image|mimes:jpeg,png,jpg|max:2048',
+      'perizinan_data' => 'nullable|array',
     ]);
 
     // Hanya mengambil data yang lolos validasi (Keamanan Mass Assignment)
-    $data = Arr::except($validated, ['stempel_img']);
+    $data = Arr::except($validated, ['stempel_img', 'perizinan_data']);
+
+    if ($request->has('perizinan_data') && is_array($request->input('perizinan_data'))) {
+      $inputData = $request->input('perizinan_data');
+      $formConfig = $perizinan->jenisPerizinan?->form_config;
+      if (is_array($formConfig) && !empty($formConfig)) {
+        $allowedKeys = array_filter(array_column($formConfig, 'name'));
+        $inputData = array_intersect_key($inputData, array_flip($allowedKeys));
+      }
+      $existingData = is_array($perizinan->perizinan_data) ? $perizinan->perizinan_data : [];
+      $data['perizinan_data'] = array_merge($existingData, $inputData);
+    }
 
     if ($request->hasFile('stempel_img')) {
       $data['stempel_img'] = $request->file('stempel_img')->store('perizinan/stempel', 'public');
@@ -503,5 +553,104 @@ class PerizinanController extends Controller
       Log::error('Gagal auto-release perizinan: ' . $e->getMessage());
       return back()->with('error', 'Gagal menerbitkan otomatis, hubungi tim IT.');
     }
+  }
+
+  public function destroy(Perizinan $perizinan): RedirectResponse
+  {
+    $user = Auth::user();
+    abort_if(!$user->hasRole('super_admin') || $perizinan->dinas_id !== $user->dinas_id, 403);
+
+    if (!$perizinan->isDeletableBySuperAdmin()) {
+      return back()->with('error', 'Pengajuan yang sudah Disetujui / Terbit tidak dapat dihapus demi menjaga integritas nomor SK dan QR verifikasi.');
+    }
+
+    $perizinan->delete();
+
+    return back()->with('success', 'Pengajuan dipindahkan ke Sampah. Anda dapat memulihkannya sewaktu-waktu.');
+  }
+
+  public function bulkDestroy(Request $request): RedirectResponse
+  {
+    $user = Auth::user();
+    abort_if(!$user->hasRole('super_admin'), 403);
+
+    $validated = $request->validate([
+      'ids' => 'required|array|min:1',
+      'ids.*' => 'integer',
+    ]);
+
+    $items = Perizinan::where('dinas_id', $user->dinas_id)
+      ->whereIn('id', $validated['ids'])
+      ->get();
+
+    $deleted = 0;
+    $skipped = 0;
+
+    foreach ($items as $item) {
+      if (!$item->isDeletableBySuperAdmin()) {
+        $skipped++;
+        continue;
+      }
+      $item->delete();
+      $deleted++;
+    }
+
+    if ($deleted === 0 && $skipped > 0) {
+      return back()->with('error', 'Tidak ada data yang dihapus karena semua pengajuan terpilih sudah Disetujui / Terbit.');
+    }
+
+    $message = "{$deleted} pengajuan berhasil dipindahkan ke Sampah.";
+    if ($skipped > 0) {
+      $message .= " {$skipped} pengajuan dilewati karena sudah Disetujui / Terbit.";
+      return back()->with('warning', $message);
+    }
+
+    return back()->with('success', $message);
+  }
+
+  public function restore(int $id): RedirectResponse
+  {
+    $user = Auth::user();
+    abort_if(!$user->hasRole('super_admin'), 403);
+
+    $perizinan = Perizinan::onlyTrashed()
+      ->where('dinas_id', $user->dinas_id)
+      ->findOrFail($id);
+
+    $perizinan->restore();
+
+    return back()->with('success', 'Pengajuan berhasil dipulihkan dari Sampah.');
+  }
+
+  public function forceDelete(int $id): RedirectResponse
+  {
+    $user = Auth::user();
+    abort_if(!$user->hasRole('super_admin'), 403);
+
+    $perizinan = Perizinan::onlyTrashed()
+      ->where('dinas_id', $user->dinas_id)
+      ->with('dokumens')
+      ->findOrFail($id);
+
+    if (!$perizinan->isDeletableBySuperAdmin()) {
+      return back()->with('error', 'Pengajuan yang sudah Disetujui / Terbit tidak boleh dihapus permanen.');
+    }
+
+    DB::transaction(function () use ($perizinan) {
+      foreach ($perizinan->dokumens as $dok) {
+        if ($dok->path) {
+          Storage::disk('public')->delete($dok->path);
+        }
+      }
+      if ($perizinan->stempel_img) {
+        Storage::disk('public')->delete($perizinan->stempel_img);
+      }
+      $perizinan->dokumens()->delete();
+      $perizinan->discussions()->delete();
+      $perizinan->statusLogs()->delete();
+      $perizinan->forceDelete();
+    });
+
+    return back()->with('success', 'Pengajuan beserta berkas lampirannya berhasil dihapus permanen.');
   }
 }

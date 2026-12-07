@@ -50,15 +50,16 @@ class UserController extends Controller
             'za' => $query->orderBy('users.name', 'desc'),
             'terlama' => $query->orderBy('users.created_at', 'asc'),
             'terbaru' => $query->orderBy('users.created_at', 'desc'),
-            default => $query->leftJoin('model_has_roles', function ($join) {
-                $join->on('users.id', '=', 'model_has_roles.model_id')
-                    ->where('model_has_roles.model_type', '=', User::class);
-            })
-                ->leftJoin('roles', 'model_has_roles.role_id', '=', 'roles.id')
-                ->select('users.*')
-                ->distinct()
-                ->orderByRaw("CASE WHEN roles.name = 'super_admin' THEN 0 ELSE 1 END")
-                ->orderBy('users.created_at', 'desc'),
+            default => $query->orderByRaw(
+                "CASE WHEN EXISTS (
+                    SELECT 1 FROM model_has_roles
+                    INNER JOIN roles ON roles.id = model_has_roles.role_id
+                    WHERE model_has_roles.model_id = users.id
+                      AND model_has_roles.model_type = ?
+                      AND roles.name = 'super_admin'
+                ) THEN 0 ELSE 1 END",
+                [User::class]
+            )->orderBy('users.created_at', 'desc'),
         };
 
         $users = $query->paginate(10)->withQueryString();

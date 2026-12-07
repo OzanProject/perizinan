@@ -1,10 +1,17 @@
+@php
+  $verifyDinas = ($perizinan ?? null)?->dinas ?? \App\Models\Dinas::first();
+  $dinasDisplayName = $verifyDinas?->nama ?: ($verifyDinas?->app_name ?: config('app.name'));
+  $dinasAppTitle = $verifyDinas?->app_name ?: $dinasDisplayName;
+  $dinasWebsite = $verifyDinas?->website ? (preg_match('/^https?:\/\//i', $verifyDinas->website) ? $verifyDinas->website : 'https://' . $verifyDinas->website) : null;
+  $state = $verificationState ?? (($isValid ?? false) ? 'valid' : 'tampered');
+@endphp
 <!DOCTYPE html>
 <html lang="id">
 
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Sistem Verifikasi Dokumen Digital - {{ config('app.name') }}</title>
+  <title>Verifikasi Dokumen Digital - {{ $dinasAppTitle }}</title>
   <!-- Fonts -->
   <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;700&display=swap" rel="stylesheet">
   <!-- Ionicons -->
@@ -213,13 +220,20 @@
         <h1>Verifikasi Gagal</h1>
         <p class="subtitle">{{ $message }}</p>
       @else
-        @if($isValid)
+        @if($state === 'valid')
           <div class="icon-box icon-valid">
             <i class="ion-checkmark-round"></i>
           </div>
-          <div class="status-badge valid">DOKUMEN ASLI & VALID</div>
+          <div class="status-badge valid">DOKUMEN ASLI &amp; VALID</div>
           <h1>Verifikasi Berhasil</h1>
-          <p class="subtitle">Dokumen ini terdaftar secara resmi di sistem {{ config('app.name') }}.</p>
+          <p class="subtitle">Dokumen ini terdaftar secara resmi di <strong>{{ $dinasDisplayName }}</strong>.</p>
+        @elseif($state === 'pending')
+          <div class="icon-box" style="background: var(--warning); color: white;">
+            <i class="ion-clock"></i>
+          </div>
+          <div class="status-badge" style="background: #fef3c7; color: #92400e; border: 1px solid #f59e0b;">DOKUMEN DALAM PROSES</div>
+          <h1>Belum Diterbitkan Resmi</h1>
+          <p class="subtitle">Pengajuan ini terdaftar di <strong>{{ $dinasDisplayName }}</strong>, namun sertifikat resminya belum dirilis final.</p>
         @else
           <div class="icon-box icon-invalid">
             <i class="ion-alert-circled"></i>
@@ -231,24 +245,28 @@
 
         <div class="info-grid">
           <div class="info-item">
+            <span class="label">Instansi Penerbit</span>
+            <span class="value">{{ $dinasDisplayName }}</span>
+          </div>
+          <div class="info-item">
             <span class="label">Jenis Dokumen</span>
-            <span class="value">{{ $perizinan->jenisPerizinan->nama }}</span>
+            <span class="value">{{ $perizinan->jenisPerizinan?->nama ?? '-' }}</span>
           </div>
           <div class="info-item">
             <span class="label">Nomor Surat</span>
-            <span class="value">{{ $perizinan->nomor_surat }}</span>
+            <span class="value">{{ $perizinan->nomor_surat ?? 'Belum diterbitkan' }}</span>
           </div>
           <div class="info-item">
             <span class="label">Pemilik/Lembaga</span>
-            <span class="value">{{ $perizinan->lembaga->nama }}</span>
+            <span class="value">{{ $perizinan->lembaga?->nama_lembaga ?? '-' }}</span>
           </div>
           <div class="info-item">
             <span class="label">NPSN</span>
-            <span class="value">{{ $perizinan->lembaga->npsn ?? '-' }}</span>
+            <span class="value">{{ $perizinan->lembaga?->npsn ?? '-' }}</span>
           </div>
           <div class="info-item">
             <span class="label">Tanggal Terbit</span>
-            <span class="value">{{ $perizinan->tanggal_terbit->translatedFormat('d F Y') }}</span>
+            <span class="value">{{ $perizinan->tanggal_terbit ? $perizinan->tanggal_terbit->translatedFormat('d F Y') : '-' }}</span>
           </div>
           <div class="info-item">
             <span class="label">Status Database</span>
@@ -256,12 +274,14 @@
           </div>
         </div>
 
-        <div class="hash-label">SHA-256 Fingerprint (Stored)</div>
-        <div class="hash-box">
-          {{ $storedHash }}
-        </div>
+        @if($storedHash)
+          <div class="hash-label">SHA-256 Fingerprint (Stored)</div>
+          <div class="hash-box">
+            {{ $storedHash }}
+          </div>
+        @endif
 
-        @if(!$isValid)
+        @if($state === 'tampered' && $currentHash)
           <div class="hash-label" style="margin-top: 20px; color: var(--danger);">SHA-256 Calculated (Modified Content)
           </div>
           <div class="hash-box" style="border: 1px solid var(--danger);">
@@ -269,9 +289,15 @@
           </div>
         @endif
 
-        @if($isValid)
+        @if($state === 'valid')
           <a href="{{ route('perizinan.verify.download', $perizinan->qr_token) }}" class="btn">
             <i class="ion-android-download"></i> Unduh Salinan Resmi
+          </a>
+        @endif
+
+        @if($dinasWebsite)
+          <a href="{{ $dinasWebsite }}" target="_blank" rel="noopener noreferrer" class="btn" style="background: #f8fafc; color: var(--primary); border: 1px solid var(--border); margin-top: 10px;">
+            <i class="ion-earth"></i> Kunjungi Website Resmi Dinas
           </a>
         @endif
       @endif
@@ -279,11 +305,13 @@
   </div>
 
   <footer>
-    <div style="margin-bottom: 10px;">
-      <img src="{{ asset('storage/' . \App\Models\Dinas::first()?->logo) }}" height="40"
-        style="filter: grayscale(100%); opacity: 0.5;">
-    </div>
-    &copy; {{ date('Y') }} {{ \App\Models\Dinas::first()?->nama_dinas }}. All Rights Reserved.<br>
+    @if($verifyDinas?->logo)
+      <div style="margin-bottom: 10px;">
+        <img src="{{ asset('storage/' . $verifyDinas->logo) }}" height="40"
+          style="filter: grayscale(100%); opacity: 0.7;" alt="Logo {{ $dinasDisplayName }}">
+      </div>
+    @endif
+    &copy; {{ date('Y') }} {{ $dinasDisplayName }}. All Rights Reserved.<br>
     Layanan Sertifikat Digital Terenkripsi
   </footer>
 

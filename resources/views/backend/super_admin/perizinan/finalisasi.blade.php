@@ -102,6 +102,13 @@
 @endpush
 
 @section('content')
+    @php
+        $isImmutable = in_array($perizinan->status, [
+            \App\Enums\PerizinanStatus::SIAP_DIAMBIL->value,
+            \App\Enums\PerizinanStatus::SELESAI->value,
+        ], true);
+        $canCancelApproval = $perizinan->status === \App\Enums\PerizinanStatus::DISETUJUI->value;
+    @endphp
     <form id="penerbitan-form" action="{{ route('super_admin.perizinan.release', $perizinan) }}" method="POST"
         enctype="multipart/form-data">
         @csrf
@@ -115,9 +122,31 @@
                             <li class="breadcrumb-item active small" aria-current="page">Finalisasi</li>
                         </ol>
                     </nav>
-                    <h4 class="font-weight-bold mb-1">Review & Finalisasi</h4>
-                    <p class="text-muted small">Verifikasi data dan terbitkan sertifikat resmi.</p>
+                    <h4 class="font-weight-bold mb-1">Review &amp; Finalisasi</h4>
+                    <p class="text-muted small mb-0">Verifikasi data dan terbitkan sertifikat resmi.</p>
                 </div>
+
+                @if($errors->any())
+                    <div class="alert alert-danger small shadow-sm mb-3">
+                        <strong>Gagal memproses:</strong>
+                        <ul class="mb-0 pl-3 mt-1">
+                            @foreach($errors->all() as $err)
+                                <li>{{ $err }}</li>
+                            @endforeach
+                        </ul>
+                    </div>
+                @endif
+
+                @if($isImmutable)
+                    <div class="alert alert-info border-info small shadow-sm mb-4">
+                        <div class="font-weight-bold mb-1">
+                            <i class="fas fa-lock mr-1"></i> Sertifikat Sudah Diterbitkan (Terkunci / Immutable)
+                        </div>
+                        <p class="mb-0">
+                            SK ini sudah dirilis resmi dengan PDF permanen &amp; QR verifikasi publik, sehingga isi SK tidak dapat diubah lagi. Anda tetap dapat mengelola/mengganti arsip berkas pendukung melalui halaman Detail Verifikasi.
+                        </p>
+                    </div>
+                @endif
 
                 <div class="card card-sm mb-4 shadow-sm border">
                     <div class="card-header bg-light py-2 px-3">
@@ -173,9 +202,9 @@
                                 <div class="form-group mb-2">
                                     <label class="font-weight-bold small text-dark mb-1">{{ $fieldLabel }}</label>
                                     @if(($field['type'] ?? 'text') == 'textarea')
-                                        <textarea name="perizinan_data[{{ $fieldName }}]" class="form-control form-control-sm border" rows="2">{{ $currentValue }}</textarea>
+                                        <textarea name="perizinan_data[{{ $fieldName }}]" class="form-control form-control-sm border" rows="2" {{ $isImmutable ? 'readonly' : '' }}>{{ old('perizinan_data.' . $fieldName, $currentValue) }}</textarea>
                                     @else
-                                        <input type="text" name="perizinan_data[{{ $fieldName }}]" class="form-control form-control-sm border" value="{{ $currentValue }}" placeholder="Isi {{ strtolower($fieldLabel) }}...">
+                                        <input type="text" name="perizinan_data[{{ $fieldName }}]" class="form-control form-control-sm border" value="{{ old('perizinan_data.' . $fieldName, $currentValue) }}" placeholder="Isi {{ strtolower($fieldLabel) }}..." {{ $isImmutable ? 'readonly' : '' }}>
                                     @endif
                                 </div>
                             @endforeach
@@ -194,7 +223,7 @@
                         <input type="text" id="nomor_surat" name="nomor_surat"
                             class="form-control border-left-0 font-weight-bold"
                             value="{{ old('nomor_surat', $perizinan->nomor_surat ?? $perizinan->nomor_surat_auto) }}"
-                            placeholder="Ex: 503/001/IUMK/2023" required onkeyup="updatePreview()">
+                            placeholder="Ex: 503/001/IUMK/2023" required onkeyup="updatePreview()" {{ $isImmutable ? 'readonly' : '' }}>
                     </div>
                     <small class="form-text text-muted mt-2">Nomor ini akan dicetak pada header sertifikat.</small>
                 </div>
@@ -257,14 +286,33 @@
                 </div>
 
                 <div class="sticky-bottom mt-auto pt-4 bg-white">
-                    <button type="submit" class="btn btn-primary btn-lg btn-block shadow-lg font-weight-bold mb-3">
-                        <i class="fas fa-file-export mr-2"></i> Konfirmasi & Terbitkan
-                    </button>
+                    @if($isImmutable)
+                        <a href="{{ route('super_admin.penerbitan.pusat_cetak', ['search' => $perizinan->nomor_surat ?: $perizinan->id]) }}"
+                            class="btn btn-success btn-lg btn-block shadow-sm font-weight-bold mb-2">
+                            <i class="fas fa-print mr-2"></i> Buka di Pusat Cetak
+                        </a>
+                        <a href="{{ route('super_admin.perizinan.show', $perizinan) }}"
+                            class="btn btn-outline-primary btn-block font-weight-bold mb-2">
+                            <i class="fas fa-folder-open mr-2"></i> Detail &amp; Revisi Berkas
+                        </a>
+                    @else
+                        <button type="submit" class="btn btn-primary btn-lg btn-block shadow-lg font-weight-bold mb-2">
+                            <i class="fas fa-file-export mr-2"></i> Konfirmasi &amp; Terbitkan
+                        </button>
+
+                        @if($canCancelApproval)
+                            <button type="button" class="btn btn-outline-warning text-dark btn-block font-weight-bold mb-2"
+                                data-toggle="modal" data-target="#modalCancelApprovalFinalisasi">
+                                <i class="fas fa-undo-alt mr-1"></i> Batalkan Persetujuan / Minta Perbaikan
+                            </button>
+                        @endif
+                    @endif
+
                     <div class="row">
                         <div class="col-12">
-                            <button type="button" onclick="history.back()" class="btn btn-outline-secondary btn-block">
-                                Kembali
-                            </button>
+                            <a href="{{ route('super_admin.perizinan.show', $perizinan) }}" class="btn btn-outline-secondary btn-block">
+                                Kembali ke Detail Verifikasi
+                            </a>
                         </div>
                     </div>
                 </div>
@@ -288,6 +336,63 @@
             </div>
         </div>
     </form>
+
+    @if($canCancelApproval)
+        <div class="modal fade" id="modalCancelApprovalFinalisasi" tabindex="-1" role="dialog" aria-hidden="true">
+            <div class="modal-dialog modal-dialog-centered" role="document">
+                <div class="modal-content shadow-lg border-0" style="border-radius: 15px;">
+                    <div class="modal-header bg-warning py-3">
+                        <h5 class="modal-title font-weight-bold text-dark">
+                            <i class="fas fa-undo-alt mr-2"></i> Batalkan Persetujuan / Minta Perbaikan
+                        </h5>
+                        <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+                            <span aria-hidden="true">&times;</span>
+                        </button>
+                    </div>
+                    <form action="{{ route('super_admin.perizinan.cancel_approval', $perizinan) }}" method="POST">
+                        @csrf
+                        <div class="modal-body p-4">
+                            <div class="alert alert-light border small mb-3">
+                                <i class="fas fa-info-circle text-info mr-1"></i>
+                                Nomor surat sementara
+                                @if($perizinan->nomor_surat)
+                                    (<strong>{{ $perizinan->nomor_surat }}</strong>)
+                                @endif
+                                akan dibatalkan secara otomatis dan tercatat pada riwayat log. Lembaga tidak perlu membuat pengajuan baru.
+                            </div>
+
+                            <div class="form-group">
+                                <label class="font-weight-bold text-muted small text-uppercase mb-2 d-block">Tujuan Status Setelah Dibatalkan</label>
+                                <div class="custom-control custom-radio mb-2">
+                                    <input type="radio" id="finCancelPerbaikan" name="target_status" value="perbaikan" class="custom-control-input" checked>
+                                    <label class="custom-control-label font-weight-bold text-dark" for="finCancelPerbaikan">
+                                        Kembalikan ke Lembaga untuk Perbaikan (Perbaikan)
+                                        <small class="d-block text-muted font-weight-normal">Akses edit lembaga langsung terbuka kembali untuk memperbaiki data/berkas lalu mengirim ulang.</small>
+                                    </label>
+                                </div>
+                                <div class="custom-control custom-radio">
+                                    <input type="radio" id="finCancelDiajukan" name="target_status" value="diajukan" class="custom-control-input">
+                                    <label class="custom-control-label font-weight-bold text-dark" for="finCancelDiajukan">
+                                        Kembalikan ke Antrian Verifikasi (Diajukan)
+                                        <small class="d-block text-muted font-weight-normal">Gunakan bila petugas salah klik Setujui dan masih ingin meninjau ulang berkas.</small>
+                                    </label>
+                                </div>
+                            </div>
+
+                            <div class="form-group mb-0">
+                                <label class="font-weight-bold text-muted small text-uppercase mb-2">Alasan Pembatalan / Catatan Perbaikan <span class="text-danger">*</span></label>
+                                <textarea name="catatan" class="form-control bg-light" rows="4" required placeholder="Contoh: Berkas akta notaris belum lengkap, mohon unggah ulang..."></textarea>
+                            </div>
+                        </div>
+                        <div class="modal-footer bg-light px-4 border-0 py-3">
+                            <button type="button" class="btn btn-light text-muted font-weight-bold px-4 border" data-dismiss="modal">Tutup</button>
+                            <button type="submit" class="btn btn-warning text-dark px-4 font-weight-bold shadow-sm">Ya, Batalkan &amp; Kembalikan</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    @endif
 @endsection
 
 @push('scripts')

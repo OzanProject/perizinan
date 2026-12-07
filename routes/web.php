@@ -96,6 +96,12 @@ Route::middleware('auth')->group(function () {
 
         // Fitur khusus Super Admin Dinas
         Route::middleware('role:super_admin')->group(function () {
+            // Hapus Aman (Soft Delete) & Sampah Pengajuan Perizinan (Non-Terbit)
+            Route::delete('perizinan/bulk-destroy', [\App\Http\Controllers\Backend\SuperAdmin\PerizinanController::class, 'bulkDestroy'])->name('perizinan.bulk_destroy');
+            Route::delete('perizinan/{perizinan}', [\App\Http\Controllers\Backend\SuperAdmin\PerizinanController::class, 'destroy'])->name('perizinan.destroy');
+            Route::post('perizinan/{id}/restore', [\App\Http\Controllers\Backend\SuperAdmin\PerizinanController::class, 'restore'])->name('perizinan.restore');
+            Route::delete('perizinan/{id}/force-delete', [\App\Http\Controllers\Backend\SuperAdmin\PerizinanController::class, 'forceDelete'])->name('perizinan.force_delete');
+
             // Manajemen Lembaga
             Route::delete('lembaga/bulk-destroy', [\App\Http\Controllers\Backend\SuperAdmin\LembagaController::class, 'bulkDestroy'])->name('lembaga.bulk_destroy');
             Route::resource('lembaga', \App\Http\Controllers\Backend\SuperAdmin\LembagaController::class);

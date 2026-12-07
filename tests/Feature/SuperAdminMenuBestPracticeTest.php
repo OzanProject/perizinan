@@ -5,12 +5,14 @@ namespace Tests\Feature;
 use App\Enums\PerizinanStatus;
 use App\Models\CetakPreset;
 use App\Models\Dinas;
+use App\Models\Dokumen;
 use App\Models\JenisPerizinan;
 use App\Models\Jenjang;
 use App\Models\Lembaga;
 use App\Models\Perizinan;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Storage;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
@@ -314,5 +316,97 @@ class SuperAdminMenuBestPracticeTest extends TestCase
             ->assertRedirect(route('super_admin.jenjang.index'))
             ->assertSessionHas('success');
         $this->assertDatabaseMissing('jenjangs', ['id' => $jenjangUnused->id]);
+    }
+
+    public function test_perizinan_year_per_page_filters_and_safe_soft_delete_restore_force_delete(): void
+    {
+        Storage::fake('public');
+
+        $draftOld = Perizinan::create([
+            'dinas_id' => $this->dinasA->id,
+            'lembaga_id' => $this->lembagaAlpha->id,
+            'jenis_perizinan_id' => $this->jenisPkbm->id,
+            'status' => PerizinanStatus::DRAFT->value,
+        ]);
+        $draftOld->timestamps = false;
+        $draftOld->created_at = now()->subYear();
+        $draftOld->save();
+
+        $ditolakNow = Perizinan::create([
+            'dinas_id' => $this->dinasA->id,
+            'lembaga_id' => $this->lembagaBeta->id,
+            'jenis_perizinan_id' => $this->jenisPaud->id,
+            'status' => PerizinanStatus::DITOLAK->value,
+        ]);
+
+        Storage::disk('public')->put('perizinan/' . $ditolakNow->id . '/lampiran.pdf', 'dummy-pdf');
+        Dokumen::create([
+            'perizinan_id' => $ditolakNow->id,
+            'nama_file' => 'lampiran.pdf',
+            'path' => 'perizinan/' . $ditolakNow->id . '/lampiran.pdf',
+        ]);
+
+        $selesaiLocked = Perizinan::create([
+            'dinas_id' => $this->dinasA->id,
+            'lembaga_id' => $this->lembagaAlpha->id,
+            'jenis_perizinan_id' => $this->jenisPkbm->id,
+            'status' => PerizinanStatus::SELESAI->value,
+            'nomor_surat' => '099/SK/2026',
+        ]);
+
+        // Year filter & per_page selector
+        $this->actingAs($this->superAdminA)
+            ->get(route('super_admin.perizinan.index', ['year' => now()->subYear()->year, 'per_page' => 25]))
+            ->assertOk()
+            ->assertSee('ALPHA PKBM')
+            ->assertDontSee('BETA PAUD');
+
+        // Locked status (SELESAI) cannot be deleted
+        $this->actingAs($this->superAdminA)
+            ->delete(route('super_admin.perizinan.destroy', $selesaiLocked))
+            ->assertRedirect()
+            ->assertSessionHas('error');
+        $this->assertNull($selesaiLocked->fresh()->deleted_at);
+
+        // Bulk delete deletes non-issued items & skips locked SELESAI item
+        $this->actingAs($this->superAdminA)
+            ->delete(route('super_admin.perizinan.bulk_destroy'), [
+                'ids' => [$draftOld->id, $ditolakNow->id, $selesaiLocked->id],
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('warning');
+
+        $this->assertSoftDeleted('perizinans', ['id' => $draftOld->id]);
+        $this->assertSoftDeleted('perizinans', ['id' => $ditolakNow->id]);
+        $this->assertNull($selesaiLocked->fresh()->deleted_at);
+
+        // Trash view lists soft-deleted items; restore brings draftOld back
+        $this->actingAs($this->superAdminA)
+            ->get(route('super_admin.perizinan.index', ['trash' => 1]))
+            ->assertOk()
+            ->assertSee('Sampah Pengajuan')
+            ->assertSee('BETA PAUD');
+
+        $this->actingAs($this->superAdminA)
+            ->post(route('super_admin.perizinan.restore', $draftOld->id))
+            ->assertRedirect()
+            ->assertSessionHas('success');
+        $this->assertNull($draftOld->fresh()->deleted_at);
+
+        // Force delete removes record permanently and deletes stored dokumen file
+        $this->actingAs($this->superAdminA)
+            ->delete(route('super_admin.perizinan.force_delete', $ditolakNow->id))
+            ->assertRedirect()
+            ->assertSessionHas('success');
+        $this->assertDatabaseMissing('perizinans', ['id' => $ditolakNow->id]);
+        Storage::disk('public')->assertMissing('perizinan/' . $ditolakNow->id . '/lampiran.pdf');
+
+        // Bidang role cannot access delete routes (403)
+        $bidang = User::factory()->create(['dinas_id' => $this->dinasA->id, 'is_active' => true]);
+        $bidang->assignRole('bidang_dikmas');
+
+        $this->actingAs($bidang)
+            ->delete(route('super_admin.perizinan.destroy', $draftOld))
+            ->assertForbidden();
     }
 }

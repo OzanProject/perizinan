@@ -357,4 +357,60 @@ class SecurityAndBestPracticeTest extends TestCase
             ->get('/logout')
             ->assertStatus(405);
     }
+
+    public function test_public_qr_verify_page_renders_dynamic_dinas_lembaga_and_integrity_states(): void
+    {
+        $this->dinas->update(['website' => 'disdik.garutkab.go.id']);
+
+        // 1. Issued certificate with snapshot_html & matching SHA-256 hash
+        $snapshot = '<p>Sertifikat Resmi</p>';
+        $validPerizinan = Perizinan::create([
+            'dinas_id' => $this->dinas->id,
+            'lembaga_id' => $this->lembagaPkbm->id,
+            'jenis_perizinan_id' => $this->jenisPerizinan->id,
+            'status' => PerizinanStatus::SELESAI->value,
+            'nomor_surat' => '100/DISDIK/2026',
+            'tanggal_terbit' => now(),
+            'snapshot_html' => $snapshot,
+            'document_hash' => hash('sha256', $snapshot),
+        ]);
+
+        $this->get(route('perizinan.verify', $validPerizinan->qr_token))
+            ->assertOk()
+            ->assertSee('DOKUMEN ASLI &amp; VALID', false)
+            ->assertSee($this->lembagaPkbm->nama_lembaga)
+            ->assertSee($this->dinas->nama)
+            ->assertSee('https://disdik.garutkab.go.id');
+
+        // 2. Approved (not yet issued) certificate with null tanggal_terbit renders pending without 500 error
+        $pendingPerizinan = Perizinan::create([
+            'dinas_id' => $this->dinas->id,
+            'lembaga_id' => $this->lembagaPkbm->id,
+            'jenis_perizinan_id' => $this->jenisPerizinan->id,
+            'status' => PerizinanStatus::DISETUJUI->value,
+            'nomor_surat' => '101/DISDIK/2026',
+            'tanggal_terbit' => null,
+        ]);
+
+        $this->get(route('perizinan.verify', $pendingPerizinan->qr_token))
+            ->assertOk()
+            ->assertSee('DOKUMEN DALAM PROSES')
+            ->assertSee($this->lembagaPkbm->nama_lembaga);
+
+        // 3. Tampered snapshot_html triggers integrity warning
+        $tamperedPerizinan = Perizinan::create([
+            'dinas_id' => $this->dinas->id,
+            'lembaga_id' => $this->lembagaPkbm->id,
+            'jenis_perizinan_id' => $this->jenisPerizinan->id,
+            'status' => PerizinanStatus::SELESAI->value,
+            'nomor_surat' => '102/DISDIK/2026',
+            'tanggal_terbit' => now(),
+            'snapshot_html' => '<p>Diubah diam-diam</p>',
+            'document_hash' => hash('sha256', '<p>Asli</p>'),
+        ]);
+
+        $this->get(route('perizinan.verify', $tamperedPerizinan->qr_token))
+            ->assertOk()
+            ->assertSee('TERINDIKASI MODIFIKASI');
+    }
 }

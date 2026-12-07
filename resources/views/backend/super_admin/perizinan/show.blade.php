@@ -495,9 +495,31 @@
             <span aria-hidden="true">&times;</span>
           </button>
         </div>
+        @php
+          $flaggedRevisionDocs = $perizinan->dokumens->where('verification_status', 'revision');
+        @endphp
         <form action="{{ route('super_admin.perizinan.approve', $perizinan) }}" method="POST">
           @csrf
           <div class="modal-body p-4">
+            @if($flaggedRevisionDocs->isNotEmpty())
+              <div class="alert alert-warning border-warning small mb-3">
+                <div class="font-weight-bold mb-1">
+                  <i class="fas fa-exclamation-triangle mr-1"></i>
+                  Peringatan: Ada {{ $flaggedRevisionDocs->count() }} berkas yang masih ditandai <strong>Perlu Revisi</strong>:
+                </div>
+                <ul class="mb-2 pl-3">
+                  @foreach($flaggedRevisionDocs as $fDoc)
+                    <li><strong>{{ $fDoc->syarat?->nama_dokumen ?: $fDoc->nama_file }}</strong>{{ $fDoc->revision_note ? ' — ' . $fDoc->revision_note : '' }}</li>
+                  @endforeach
+                </ul>
+                <div class="custom-control custom-checkbox">
+                  <input type="checkbox" class="custom-control-input" id="confirmApproveWithRevision" required>
+                  <label class="custom-control-label font-weight-bold text-dark" for="confirmApproveWithRevision">
+                    Saya sadar dan tetap yakin menyetujui pengajuan ini.
+                  </label>
+                </div>
+              </div>
+            @endif
             <div class="form-group mb-0">
               <label class="font-weight-bold text-muted small text-uppercase mb-2">Catatan Persetujuan (Opsional)</label>
               <textarea name="catatan" class="form-control bg-light" rows="4" placeholder="Contoh: Dokumen lengkap, sedang proses penomoran surat.">Disetujui oleh Dinas</textarea>

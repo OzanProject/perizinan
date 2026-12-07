@@ -4,11 +4,13 @@ namespace Tests\Feature;
 
 use App\Enums\PerizinanStatus;
 use App\Models\Dinas;
+use App\Models\Dokumen;
 use App\Models\JenisPerizinan;
 use App\Models\Lembaga;
 use App\Models\Perizinan;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Storage;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
@@ -272,5 +274,105 @@ class CancelApprovalTest extends TestCase
                 'catatan' => '',
             ])
             ->assertSessionHasErrors(['target_status', 'catatan']);
+    }
+
+    public function test_finalisasi_supports_cancel_approval_immutable_lock_and_whitelisted_perizinan_data_save(): void
+    {
+        Storage::fake('local');
+
+        $this->jenisPerizinan->update([
+            'form_config' => [
+                ['name' => 'nama_pimpinan', 'label' => 'Nama Pimpinan', 'type' => 'text', 'required' => true],
+            ],
+            'template_html' => '<p>Nomor: [NOMOR_SURAT] | Pimpinan Lembaga: [DATA:NAMA_PIMPINAN] | Tgl: [TANGGAL_TERBIT] | Kadis: [PIMPINAN_NAMA]</p>',
+        ]);
+
+        $perizinan = Perizinan::create([
+            'dinas_id' => $this->dinas->id,
+            'lembaga_id' => $this->lembagaPkbm->id,
+            'jenis_perizinan_id' => $this->jenisPerizinan->id,
+            'status' => PerizinanStatus::DISETUJUI->value,
+            'nomor_surat' => '050/421.9/DISDIK/2026',
+            'approved_at' => now(),
+            'perizinan_data' => ['nama_pimpinan' => 'Typo Lama'],
+        ]);
+
+        // 1. On DISETUJUI, finalisasi shows both Konfirmasi & Terbitkan AND Batalkan Persetujuan / Minta Perbaikan
+        $this->actingAs($this->superAdmin)
+            ->get(route('super_admin.perizinan.finalisasi', $perizinan))
+            ->assertOk()
+            ->assertSee('Konfirmasi &amp; Terbitkan', false)
+            ->assertSee('Batalkan Persetujuan / Minta Perbaikan');
+
+        // 2. Release saves whitelisted perizinan_data edits into DB & frozen snapshot_html (ignoring unwhitelisted keys)
+        $this->actingAs($this->superAdmin)
+            ->post(route('super_admin.perizinan.release', $perizinan), [
+                'nomor_surat' => '050/421.9/DISDIK/2026',
+                'tanggal_terbit' => now()->format('Y-m-d'),
+                'pimpinan_nama' => 'Dr. Kadis Garut',
+                'pimpinan_jabatan' => 'Kepala Dinas',
+                'perizinan_data' => [
+                    'nama_pimpinan' => 'Nama Benar',
+                    'injected_key' => 'evil',
+                ],
+            ])
+            ->assertRedirect(route('super_admin.penerbitan.riwayat'))
+            ->assertSessionHas('success');
+
+        $perizinan->refresh();
+        $this->assertEquals(PerizinanStatus::SIAP_DIAMBIL->value, $perizinan->status);
+        $this->assertEquals('Nama Benar', $perizinan->perizinan_data['nama_pimpinan'] ?? null);
+        $this->assertArrayNotHasKey('injected_key', $perizinan->perizinan_data ?? []);
+        $this->assertStringContainsString('Nama Benar', $perizinan->snapshot_html);
+
+        // 3. Once SIAP_DIAMBIL / SELESAI, finalisasi renders locked immutable view without Konfirmasi & Terbitkan
+        $this->actingAs($this->superAdmin)
+            ->get(route('super_admin.perizinan.finalisasi', $perizinan))
+            ->assertOk()
+            ->assertSee('Sertifikat Sudah Diterbitkan (Terkunci / Immutable)')
+            ->assertDontSee('Konfirmasi &amp; Terbitkan', false);
+    }
+
+    public function test_verifier_sees_revision_warning_before_approve_and_can_update_perbaikan_note(): void
+    {
+        $perizinan = Perizinan::create([
+            'dinas_id' => $this->dinas->id,
+            'lembaga_id' => $this->lembagaPkbm->id,
+            'jenis_perizinan_id' => $this->jenisPerizinan->id,
+            'status' => PerizinanStatus::DIAJUKAN->value,
+        ]);
+
+        Dokumen::create([
+            'perizinan_id' => $perizinan->id,
+            'nama_file' => 'akta_buram.pdf',
+            'path' => 'perizinan/1/akta_buram.pdf',
+            'verification_status' => 'revision',
+            'revision_note' => 'Halaman tanda tangan terpotong',
+        ]);
+
+        // Show page renders warning checkbox inside approval modal
+        $this->actingAs($this->superAdmin)
+            ->get(route('super_admin.perizinan.show', $perizinan))
+            ->assertOk()
+            ->assertSee('confirmApproveWithRevision')
+            ->assertSee('Halaman tanda tangan terpotong');
+
+        // Move to PERBAIKAN, then verify policy permits updating catatan perbaikan again
+        $this->actingAs($this->superAdmin)
+            ->post(route('super_admin.perizinan.revision', $perizinan), [
+                'catatan' => 'Catatan awal perbaikan',
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $this->actingAs($this->superAdmin)
+            ->post(route('super_admin.perizinan.revision', $perizinan), [
+                'catatan' => 'Catatan perbaikan diperbarui',
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $perizinan->refresh();
+        $this->assertEquals('Catatan perbaikan diperbarui', $perizinan->catatan_verifikator);
     }
 }

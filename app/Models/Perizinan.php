@@ -4,13 +4,14 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\SoftDeletes;
 use App\Enums\PerizinanStatus;
 use Carbon\Carbon;
 use Illuminate\Support\Str;
 
 class Perizinan extends Model
 {
-  use HasFactory;
+  use HasFactory, SoftDeletes;
 
   public $allowImmutableUpdate = false;
 
@@ -77,6 +78,20 @@ class Perizinan extends Model
   public function discussions()   { return $this->hasMany(PerizinanDiscussion::class); }
   public function dokumens()      { return $this->hasMany(Dokumen::class); }
   public function statusLogs()    { return $this->hasMany(StatusLog::class); }
+
+  /**
+   * Pengajuan hanya boleh dihapus jika belum disetujui / belum terbit SK resmi
+   * (melindungi nomor urut SK, arsip PDF permanen, dan QR verifikasi publik).
+   */
+  public function isDeletableBySuperAdmin(): bool
+  {
+    return in_array($this->status, [
+      PerizinanStatus::DRAFT->value,
+      PerizinanStatus::DIAJUKAN->value,
+      PerizinanStatus::PERBAIKAN->value,
+      PerizinanStatus::DITOLAK->value,
+    ], true);
+  }
 
   // =========================================================================
   // ACCESSOR
