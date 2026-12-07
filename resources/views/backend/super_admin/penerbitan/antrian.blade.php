@@ -10,8 +10,8 @@
       <div class="col-lg-4 col-6">
         <div class="small-box bg-info shadow-sm border-0">
           <div class="inner">
-            <h3>{{ $perizinans->count() }}</h3>
-            <p>Total Antrian</p>
+            <h3>{{ $totalCount ?? $perizinans->total() }}</h3>
+            <p>Total Antrian Menunggu Terbit</p>
           </div>
           <div class="icon">
             <i class="fas fa-list-ol"></i>
@@ -21,22 +21,22 @@
       <div class="col-lg-4 col-6">
         <div class="small-box bg-warning shadow-sm border-0">
           <div class="inner">
-            <h3 class="text-white">{{ $perizinans->count() }}</h3>
-            <p class="text-white">Siap Cetak</p>
+            <h3 class="text-white">{{ $siapRilisCount ?? 0 }}</h3>
+            <p class="text-white">Sudah Bernomor Surat</p>
           </div>
           <div class="icon">
-            <i class="fas fa-print"></i>
+            <i class="fas fa-file-signature"></i>
           </div>
         </div>
       </div>
       <div class="col-lg-4 col-12">
         <div class="small-box bg-success shadow-sm border-0">
           <div class="inner">
-            <h3>0</h3>
-            <p>Terkirim Hari Ini</p>
+            <h3>{{ $diterbitkanHariIni ?? 0 }}</h3>
+            <p>Diterbitkan Hari Ini</p>
           </div>
           <div class="icon">
-            <i class="fas fa-paper-plane"></i>
+            <i class="fas fa-check-double"></i>
           </div>
         </div>
       </div>
@@ -46,84 +46,146 @@
     <div class="row mt-2">
       <div class="col-md-12">
         <div class="card card-outline card-primary shadow-sm border-0">
-          <div class="card-header bg-white border-0 py-3">
-            <h3 class="card-title font-weight-bold text-dark"><i class="fas fa-file-signature mr-2 text-primary"></i>
-              Daftar Antrian Penerbitan</h3>
-            <div class="card-tools">
-              <button type="button" class="btn btn-default btn-sm shadow-sm font-weight-bold mr-2">
-                <i class="fas fa-download mr-1"></i> Export Data
-              </button>
+          <div class="card-header bg-white border-0 py-3 d-flex justify-content-between align-items-center flex-wrap" style="gap: 8px;">
+            <h3 class="card-title font-weight-bold text-dark mb-0">
+              <i class="fas fa-file-signature mr-2 text-primary"></i> Daftar Antrian Penerbitan
+            </h3>
+            <div class="card-tools d-flex align-items-center" style="gap: 6px;">
+              <a href="{{ route('super_admin.penerbitan.pusat_cetak') }}" class="btn btn-outline-primary btn-sm shadow-sm font-weight-bold">
+                <i class="fas fa-print mr-1"></i> Pusat Cetak
+              </a>
+              <a href="{{ route('super_admin.penerbitan.riwayat') }}" class="btn btn-outline-secondary btn-sm shadow-sm font-weight-bold">
+                <i class="fas fa-history mr-1"></i> Riwayat Terbit
+              </a>
             </div>
           </div>
+
           <div class="card-body p-0">
-            <div class="p-3 bg-light border-bottom">
-              <div class="row justify-content-end">
-                <div class="col-md-4">
-                  <div class="input-group input-group-sm">
-                    <input type="text" class="form-control" placeholder="Cari Nama/No. Tiket...">
-                    <div class="input-group-append">
-                      <button class="btn btn-primary" type="button">
-                        <i class="fas fa-search"></i>
-                      </button>
-                    </div>
+            <!-- Filter & Search Toolbar -->
+            <form action="{{ route('super_admin.penerbitan.antrian') }}" method="GET" class="p-3 bg-light border-top border-bottom">
+              <div class="row align-items-end">
+                <div class="col-lg-4 col-md-6 mb-2 mb-lg-0">
+                  <label class="small font-weight-bold text-muted text-uppercase">Cari Antrian</label>
+                  <input type="text" name="search" value="{{ request('search') }}" class="form-control form-control-sm"
+                    placeholder="Nama Lembaga, NPSN, No. Surat, atau #REQ-ID...">
+                </div>
+                <div class="col-lg-3 col-md-6 mb-2 mb-lg-0">
+                  <label class="small font-weight-bold text-muted text-uppercase">Jenis Perizinan</label>
+                  <select name="jenis_perizinan_id" class="form-control form-control-sm">
+                    <option value="">Semua Jenis Izin</option>
+                    @php
+                      /** @var iterable<\App\Models\JenisPerizinan> $jenisPerizinanItems */
+                      $jenisPerizinanItems = $jenisPerizinans ?? [];
+                    @endphp
+                    @foreach($jenisPerizinanItems as $jp)
+                      <option value="{{ $jp->id }}" {{ (string) request('jenis_perizinan_id') === (string) $jp->id ? 'selected' : '' }}>
+                        {{ $jp->nama }}
+                      </option>
+                    @endforeach
+                  </select>
+                </div>
+                <div class="col-lg-5 col-md-12">
+                  <label class="small font-weight-bold text-muted text-uppercase">Urutkan & Tampil</label>
+                  <div class="d-flex" style="gap: 4px;">
+                    <select name="sort" class="form-control form-control-sm">
+                      <option value="fifo" {{ ($sort ?? 'fifo') === 'fifo' ? 'selected' : '' }}>Terlama Disetujui (FIFO)</option>
+                      <option value="terbaru" {{ ($sort ?? '') === 'terbaru' ? 'selected' : '' }}>Terbaru Disetujui</option>
+                    </select>
+                    <select name="per_page" class="form-control form-control-sm" style="max-width: 78px;" title="Baris per halaman">
+                      @foreach([10, 25, 50, 100] as $pp)
+                        <option value="{{ $pp }}" {{ (int) ($perPage ?? 10) === $pp ? 'selected' : '' }}>{{ $pp }}</option>
+                      @endforeach
+                    </select>
+                    <button class="btn btn-primary btn-sm px-3" type="submit" title="Terapkan Filter">
+                      <i class="fas fa-search"></i>
+                    </button>
+                    @if(request()->anyFilled(['search', 'jenis_perizinan_id', 'sort', 'per_page']))
+                      <a href="{{ route('super_admin.penerbitan.antrian') }}" class="btn btn-outline-secondary btn-sm px-2" title="Reset Filter">
+                        <i class="fas fa-undo"></i>
+                      </a>
+                    @endif
                   </div>
                 </div>
               </div>
-            </div>
+            </form>
 
             <div class="table-responsive">
               <table class="table table-hover table-striped mb-0">
                 <thead class="bg-light">
                   <tr>
-                    <th class="text-center" style="width: 50px;">
-                      <div class="custom-control custom-checkbox">
-                        <input type="checkbox" class="custom-control-input" id="checkAll">
-                        <label class="custom-control-label" for="checkAll"></label>
-                      </div>
-                    </th>
-                    <th>No. Antrian</th>
-                    <th>Lembaga & Pemohon</th>
+                    <th class="text-center" style="width: 50px;">No</th>
+                    <th>Tiket & No. Surat</th>
+                    <th>Lembaga</th>
                     <th>Jenis Perizinan</th>
                     <th>Tanggal Disetujui</th>
                     <th class="text-right px-4">Aksi</th>
                   </tr>
                 </thead>
                 <tbody>
-                  @forelse($perizinans as $perizinan)
+                  @forelse($perizinans as $index => $perizinan)
+                    @php
+                      $namaLembaga = $perizinan->lembaga?->nama_lembaga ?? 'Lembaga Tidak Tersedia';
+                      $npsn = $perizinan->lembaga?->npsn ?? '-';
+                      $approvedDate = $perizinan->approved_at ?? $perizinan->updated_at;
+                    @endphp
                     <tr>
-                      <td class="text-center align-middle">
-                        <div class="custom-control custom-checkbox">
-                          <input type="checkbox" class="custom-control-input" id="check-{{ $perizinan->id }}">
-                          <label class="custom-control-label" for="check-{{ $perizinan->id }}"></label>
-                        </div>
+                      <td class="text-center align-middle text-muted">
+                        {{ ($perizinans->firstItem() ?? 0) + $index }}
                       </td>
-                      <td class="align-middle font-weight-bold text-dark">#REQ-{{ $perizinan->id }}</td>
+                      <td class="align-middle">
+                        <div class="font-weight-bold text-dark">#REQ-{{ $perizinan->id }}</div>
+                        @if($perizinan->nomor_surat)
+                          <div class="small text-success font-weight-bold">
+                            <i class="fas fa-hashtag mr-1"></i>{{ $perizinan->nomor_surat }}
+                          </div>
+                        @else
+                          <div class="small text-warning font-italic">
+                            <i class="fas fa-exclamation-circle mr-1"></i>Belum bernomor surat
+                          </div>
+                        @endif
+                      </td>
                       <td class="align-middle">
                         <div class="d-flex align-items-center">
                           <div
-                            class="bg-primary-soft text-primary rounded-circle d-flex align-items-center justify-center mr-3 font-weight-bold"
-                            style="width: 35px; height: 35px; background-color: rgba(0,123,255,0.1);">
-                            {{ strtoupper(substr($perizinan->lembaga->nama_lembaga, 0, 1)) }}
+                            class="text-primary rounded-circle d-flex align-items-center justify-content-center mr-3 font-weight-bold flex-shrink-0"
+                            style="width: 36px; height: 36px; background-color: rgba(0,123,255,0.1);">
+                            {{ strtoupper(substr($namaLembaga, 0, 1)) }}
                           </div>
                           <div>
-                            <div class="font-weight-bold">{{ $perizinan->lembaga->nama_lembaga }}</div>
-                            <div class="small text-muted">{{ $perizinan->lembaga->npsn }}</div>
+                            <div class="font-weight-bold text-dark">{{ $namaLembaga }}</div>
+                            <div class="small text-muted">
+                              NPSN: {{ $npsn }}
+                              @if($perizinan->lembaga?->jenjang)
+                                <span class="badge badge-light border ml-1">{{ $perizinan->lembaga->jenjang }}</span>
+                              @endif
+                            </div>
                           </div>
                         </div>
                       </td>
-                      <td class="align-middle text-muted">{{ $perizinan->jenisPerizinan->nama ?? '-' }}</td>
-                      <td class="align-middle">{{ $perizinan->updated_at->format('d M Y') }}</td>
+                      <td class="align-middle text-muted">{{ $perizinan->jenisPerizinan?->nama ?? '-' }}</td>
+                      <td class="align-middle">
+                        <div class="text-dark small font-weight-bold">{{ $approvedDate?->format('d M Y, H:i') ?? '-' }}</div>
+                        @if($approvedDate)
+                          <div class="text-muted" style="font-size: 11px;">{{ $approvedDate->diffForHumans() }}</div>
+                        @endif
+                      </td>
                       <td class="text-right align-middle px-4">
-                        <div class="d-inline-flex align-items-center">
-                          <button type="button"
-                            onclick="openCancelApprovalModal({{ $perizinan->id }}, @json($perizinan->lembaga->nama_lembaga), @json($perizinan->nomor_surat))"
-                            class="btn btn-sm btn-outline-danger font-weight-bold px-3 mr-2"
-                            title="Batalkan Persetujuan">
-                            <i class="fas fa-undo-alt mr-1"></i> Batalkan
+                        <div class="d-inline-flex align-items-center flex-wrap justify-content-end" style="gap: 6px;">
+                          <a href="{{ route('super_admin.perizinan.finalisasi', $perizinan) }}"
+                            class="btn btn-sm btn-primary shadow-sm font-weight-bold px-3"
+                            title="Review data, cek preview F4, dan terbitkan SK">
+                            <i class="fas fa-eye mr-1"></i> Review &amp; Finalisasi
+                          </a>
+                          <button type="button" onclick="confirmFinalisasi({{ $perizinan->id }}, @json($namaLembaga))"
+                            class="btn btn-sm btn-success shadow-sm font-weight-bold px-3"
+                            title="Langsung rilis SK permanen ke status Siap Diambil">
+                            <i class="fas fa-certificate mr-1"></i> Rilis Cepat
                           </button>
-                          <button type="button" onclick="confirmFinalisasi({{ $perizinan->id }})"
-                            class="btn btn-sm btn-success shadow-sm shadow-success font-weight-bold px-3">
-                            <i class="fas fa-certificate mr-1"></i> Generate Sertifikat
+                          <button type="button"
+                            onclick="openCancelApprovalModal({{ $perizinan->id }}, @json($namaLembaga), @json($perizinan->nomor_surat))"
+                            class="btn btn-sm btn-outline-danger font-weight-bold px-2"
+                            title="Batalkan Persetujuan">
+                            <i class="fas fa-undo-alt"></i>
                           </button>
                         </div>
                       </td>
@@ -131,13 +193,24 @@
                   @empty
                     <tr>
                       <td colspan="6" class="text-center py-5">
-                        <i class="fas fa-hourglass-half fa-3x mb-3 text-light"></i>
-                        <p class="text-muted font-italic">Tidak ada antrian penerbitan saat ini.</p>
+                        <i class="fas fa-hourglass-half fa-3x mb-3 text-muted opacity-25"></i>
+                        <p class="text-muted font-italic mb-0">Tidak ada antrian penerbitan yang sesuai filter saat ini.</p>
                       </td>
                     </tr>
                   @endforelse
                 </tbody>
               </table>
+            </div>
+          </div>
+
+          <div class="card-footer bg-white border-top">
+            <div class="d-flex flex-column flex-md-row justify-content-between align-items-center">
+              <small class="text-muted mb-2 mb-md-0">
+                Menampilkan <b>{{ $perizinans->firstItem() ?? 0 }}</b> - <b>{{ $perizinans->lastItem() ?? 0 }}</b> dari <b>{{ $perizinans->total() }}</b> antrian
+              </small>
+              <div>
+                {{ $perizinans->links('pagination::bootstrap-4') }}
+              </div>
             </div>
           </div>
         </div>
@@ -196,8 +269,10 @@
 @endsection
 
 @push('scripts')
-  <script src="//cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+  <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
   <script>
+    const csrfToken = @json(csrf_token());
+
     function openCancelApprovalModal(id, lembagaName, nomorSurat) {
       const form = document.getElementById('formCancelApproval');
       form.action = `/super-admin/perizinan/${id}/cancel-approval`;
@@ -208,52 +283,66 @@
       $('#modalCancelApproval').modal('show');
     }
 
-    function confirmFinalisasi(id) {
+    function confirmFinalisasi(id, lembagaName) {
       Swal.fire({
-        title: 'Finalisasi Sertifikat?',
-        text: "Sertifikat akan dibuat permanen dan status akan berubah menjadi Siap Diambil.",
+        title: 'Rilis Sertifikat Permanen?',
+        html: `Sertifikat untuk <strong>${lembagaName || 'Lembaga'}</strong> akan dikunci (<em>immutable</em>) dan status berubah menjadi <strong>Siap Diambil</strong>.<br><small class="text-muted">Disarankan cek dulu lewat tombol "Review &amp; Finalisasi" bila belum memeriksa preview.</small>`,
         icon: 'warning',
         showCancelButton: true,
         confirmButtonColor: '#28a745',
         cancelButtonColor: '#6c757d',
-        confirmButtonText: 'Ya, Finalisasi!',
+        confirmButtonText: 'Ya, Rilis Sekarang',
         cancelButtonText: 'Batal',
         showLoaderOnConfirm: true,
         preConfirm: () => {
-          return fetch(`/super-admin/penerbitan/${id}/finalisasi`)
-            .then(response => {
+          return fetch(`/super-admin/penerbitan/${id}/finalisasi`, {
+            method: 'POST',
+            headers: {
+              'X-CSRF-TOKEN': csrfToken,
+              'Accept': 'application/json',
+              'X-Requested-With': 'XMLHttpRequest'
+            }
+          })
+            .then(async response => {
+              let data = null;
+              try {
+                data = await response.json();
+              } catch (e) {}
+
               if (!response.ok) {
                 if (response.status === 403) {
-                  throw new Error("Anda tidak memiliki akses untuk melakukan tindakan ini.");
+                  throw new Error(data?.message || 'Anda tidak memiliki akses untuk melakukan tindakan ini.');
                 }
-                throw new Error("Gagal menghubungi server.")
+                if (response.status === 419) {
+                  throw new Error('Sesi kedaluwarsa. Muat ulang halaman lalu coba lagi.');
+                }
+                throw new Error(data?.message || 'Gagal memproses finalisasi sertifikat.');
               }
-              return response.json()
+
+              return data;
             })
             .catch(error => {
-              Swal.showValidationMessage(
-                `Request failed: ${error}`
-              )
-            })
+              Swal.showValidationMessage(error.message || 'Terjadi kesalahan saat menghubungi server.');
+            });
         },
         allowOutsideClick: () => !Swal.isLoading()
       }).then((result) => {
-        if (result.isConfirmed) {
-          if (result.value && result.value.success) {
+        if (result.isConfirmed && result.value) {
+          if (result.value.success) {
             Swal.fire({
               icon: 'success',
               title: 'Berhasil',
               text: result.value.message,
-              timer: 2000,
+              timer: 1800,
               showConfirmButton: false
             }).then(() => {
               window.location.reload();
             });
-          } else if (result.value) {
+          } else {
             Swal.fire('Gagal', result.value.message || 'Terjadi kesalahan', 'error');
           }
         }
-      })
+      });
     }
   </script>
 @endpush

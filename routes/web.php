@@ -91,7 +91,7 @@ Route::middleware('auth')->group(function () {
             Route::get('/{perizinan}/export-pdf', [\App\Http\Controllers\Backend\SuperAdmin\PenerbitanController::class, 'exportPdf'])->name('export_pdf');
             Route::get('/{perizinan}/export-word', [\App\Http\Controllers\Backend\SuperAdmin\PenerbitanController::class, 'exportWord'])->name('export_word');
             Route::get('/{perizinan}/export-excel', [\App\Http\Controllers\Backend\SuperAdmin\PenerbitanController::class, 'exportExcel'])->name('export_excel');
-            Route::get('/{perizinan}/finalisasi', [\App\Http\Controllers\Backend\SuperAdmin\PenerbitanController::class, 'finalisasi'])->name('finalisasi');
+            Route::post('/{perizinan}/finalisasi', [\App\Http\Controllers\Backend\SuperAdmin\PenerbitanController::class, 'finalisasi'])->name('finalisasi');
         });
 
         // Fitur khusus Super Admin Dinas

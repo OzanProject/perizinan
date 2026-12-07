@@ -236,8 +236,13 @@ class SecurityAndBestPracticeTest extends TestCase
         $perizinan->refresh();
         $this->assertEquals('001/421.9/DISDIK/2026', $perizinan->nomor_surat);
 
+        // GET finalisasi tidak diperbolehkan (harus POST + CSRF)
         $this->actingAs($this->superAdmin)
             ->get(route('super_admin.penerbitan.finalisasi', $perizinan))
+            ->assertStatus(405);
+
+        $this->actingAs($this->superAdmin)
+            ->post(route('super_admin.penerbitan.finalisasi', $perizinan))
             ->assertStatus(422)
             ->assertJson(['success' => false]);
     }

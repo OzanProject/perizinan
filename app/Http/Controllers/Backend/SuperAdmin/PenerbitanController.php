@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Backend\SuperAdmin;
 
 use App\Http\Controllers\Controller;
+use App\Models\JenisPerizinan;
 use App\Models\Perizinan;
 use App\Models\CetakPreset;
 use App\Services\DocumentRenderService;
@@ -54,18 +55,82 @@ class PenerbitanController extends Controller
     return $query;
   }
 
-  public function antrian()
+  public function antrian(Request $request)
   {
-    $query = Perizinan::where('status', PerizinanStatus::DISETUJUI);
-    $query = $this->scopeByRole($query);
+    $baseQuery = $this->scopeByRole(
+      Perizinan::where('status', PerizinanStatus::DISETUJUI->value)
+    );
 
-    $totalCount = (clone $query)->count();
+    $totalCount = (clone $baseQuery)->count();
+    $siapRilisCount = (clone $baseQuery)
+      ->whereNotNull('nomor_surat')
+      ->where('nomor_surat', '!=', '')
+      ->count();
+
+    $diterbitkanHariIni = $this->scopeByRole(
+      Perizinan::whereIn('status', [
+        PerizinanStatus::SIAP_DIAMBIL->value,
+        PerizinanStatus::SELESAI->value,
+      ])->where(function ($q) {
+        $q->whereDate('ready_at', today())
+          ->orWhere(function ($q2) {
+            $q2->whereNull('ready_at')->whereDate('updated_at', today());
+          });
+      })
+    )->count();
+
+    $query = clone $baseQuery;
+
+    if ($request->filled('search')) {
+      $search = trim((string) $request->input('search'));
+      $numericSearch = ltrim(preg_replace('/^#?REQ-/i', '', $search) ?? '', '0');
+      $query->where(function ($q) use ($search, $numericSearch) {
+        $q->whereHas('lembaga', function ($ql) use ($search) {
+          $ql->where('nama_lembaga', 'like', "%{$search}%")
+            ->orWhere('npsn', 'like', "%{$search}%");
+        })->orWhere('nomor_surat', 'like', "%{$search}%");
+
+        if ($numericSearch !== '' && ctype_digit($numericSearch)) {
+          $q->orWhere('id', (int) $numericSearch);
+        }
+      });
+    }
+
+    if ($request->filled('jenis_perizinan_id')) {
+      $query->where('jenis_perizinan_id', $request->input('jenis_perizinan_id'));
+    }
+
+    $sort = (string) $request->input('sort', 'fifo');
+    if ($sort === 'terbaru') {
+      $query->orderByRaw('COALESCE(approved_at, updated_at) DESC');
+    } else {
+      $sort = 'fifo';
+      $query->orderByRaw('COALESCE(approved_at, updated_at) ASC');
+    }
+
+    $allowedPerPage = [10, 25, 50, 100];
+    $perPage = (int) $request->input('per_page', 10);
+    if (!in_array($perPage, $allowedPerPage, true)) {
+      $perPage = 10;
+    }
+
     $perizinans = $query->with(['lembaga', 'jenisPerizinan'])
-      ->latest()
-      ->paginate(10)
+      ->paginate($perPage)
       ->withQueryString();
 
-    return view('backend.super_admin.penerbitan.antrian', compact('perizinans', 'totalCount'));
+    $jenisPerizinans = JenisPerizinan::where('dinas_id', Auth::user()->dinas_id)
+      ->orderBy('nama')
+      ->get(['id', 'nama']);
+
+    return view('backend.super_admin.penerbitan.antrian', compact(
+      'perizinans',
+      'totalCount',
+      'siapRilisCount',
+      'diterbitkanHariIni',
+      'jenisPerizinans',
+      'sort',
+      'perPage'
+    ));
   }
 
   public function riwayat()
@@ -133,7 +198,7 @@ class PenerbitanController extends Controller
     $this->authorize('view', $perizinan);
 
     // Gunakan preset aktif
-    $preset = \App\Models\CetakPreset::where('dinas_id', $perizinan->dinas_id)
+    $preset = CetakPreset::where('dinas_id', $perizinan->dinas_id)
       ->where('is_active', true)
       ->first();
 
@@ -161,7 +226,7 @@ class PenerbitanController extends Controller
   {
     $this->authorize('view', $perizinan);
 
-    $preset = \App\Models\CetakPreset::where('dinas_id', $perizinan->dinas_id)
+    $preset = CetakPreset::where('dinas_id', $perizinan->dinas_id)
       ->where('is_active', true)
       ->first();
 
@@ -362,7 +427,7 @@ window.addEventListener("load", function() {
     $qrBlock = $hasInlineQr ? '' : $this->buildWordQrBlock($perizinan);
 
     // --- Tentukan ukuran kertas & orientasi dengan hierarki YANG SAMA seperti jalur PDF ---
-    $preset = \App\Models\CetakPreset::where('dinas_id', $perizinan->dinas_id)
+    $preset = CetakPreset::where('dinas_id', $perizinan->dinas_id)
       ->where('is_active', true)
       ->first();
 
@@ -628,6 +693,13 @@ window.addEventListener("load", function() {
       return response()->json([
         'success' => false,
         'message' => 'Sertifikat sudah dirilis sebelumnya.'
+      ], 422);
+    }
+
+    if ($perizinan->status !== PerizinanStatus::DISETUJUI->value) {
+      return response()->json([
+        'success' => false,
+        'message' => 'Hanya pengajuan berstatus Disetujui yang dapat difinalisasi.'
       ], 422);
     }
 
