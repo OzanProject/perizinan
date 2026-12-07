@@ -9,6 +9,9 @@ use App\Models\Lembaga;
 use App\Models\Perizinan;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use PhpOffice\PhpSpreadsheet\Spreadsheet;
+use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 use PhpOffice\PhpWord\IOFactory;
 use PhpOffice\PhpWord\PhpWord;
 use Spatie\Permission\Models\Role;
@@ -262,5 +265,127 @@ class FormBuilderSyncTest extends TestCase
         $rendered = $perizinan->fresh()->replaceVariables(false);
         $this->assertStringContainsString('YAYASAN GARUT', $rendered);
         $this->assertStringContainsString('0', $rendered);
+    }
+
+    public function test_excel_template_export_and_import_merge_replace_and_row_validation(): void
+    {
+        $this->jenis->update([
+            'form_config' => [
+                [
+                    'name' => 'existing_only',
+                    'label' => 'Field Lama',
+                    'type' => 'text',
+                    'required' => '1',
+                    'help_text' => 'Tetap aman saat merge',
+                ],
+                [
+                    'name' => 'nama_yayasan',
+                    'label' => 'Yayasan Lama',
+                    'type' => 'text',
+                    'required' => '1',
+                    'help_text' => '',
+                ],
+            ],
+        ]);
+
+        // 1. Template & Export endpoints return valid XLSX response
+        $this->actingAs($this->superAdmin)
+            ->get(route('super_admin.jenis_perizinan.form.template_excel', $this->jenis))
+            ->assertOk()
+            ->assertHeader('content-type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+
+        $this->actingAs($this->superAdmin)
+            ->get(route('super_admin.jenis_perizinan.form.export_excel', $this->jenis))
+            ->assertOk()
+            ->assertHeader('content-type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+
+        // Helper to build a real temporary XLSX file
+        $makeXlsxUpload = function (array $rows): UploadedFile {
+            $spreadsheet = new Spreadsheet();
+            $spreadsheet->getActiveSheet()->fromArray($rows, null, 'A1');
+            $tmpPath = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'form_import_' . uniqid() . '.xlsx';
+            (new Xlsx($spreadsheet))->save($tmpPath);
+            return new UploadedFile(
+                $tmpPath,
+                'fields.xlsx',
+                'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                null,
+                true
+            );
+        };
+
+        // 2. Invalid Excel (reserved key + invalid type) fails atomically without altering DB
+        $invalidUpload = $makeXlsxUpload([
+            ['label', 'key', 'type', 'required', 'help_text'],
+            ['NPSN', 'npsn', 'text', 'Ya', 'Bentrok global'],
+            ['Salah Tipe', 'salah_tipe', 'dropdown_aneh', 'Tidak', ''],
+        ]);
+
+        try {
+            $this->actingAs($this->superAdmin)
+                ->post(route('super_admin.jenis_perizinan.form.import_excel', $this->jenis), [
+                    'excel_file' => $invalidUpload,
+                    'import_mode' => 'merge',
+                ])
+                ->assertRedirect(route('super_admin.jenis_perizinan.form', $this->jenis))
+                ->assertSessionHas('import_errors');
+
+            $this->jenis->refresh();
+            $this->assertCount(2, $this->jenis->form_config);
+            $this->assertSame('Yayasan Lama', $this->jenis->form_config[1]['label']);
+        } finally {
+            @unlink($invalidUpload->getPathname());
+        }
+
+        // 3. Valid Merge import: updates nama_yayasan, keeps existing_only, auto-generates key when blank
+        $mergeUpload = $makeXlsxUpload([
+            ['label', 'key', 'type', 'required', 'help_text'],
+            ['Nama Yayasan Baru', 'nama_yayasan', 'text', 'Ya', 'Silahkan isi dengan huruf kapital'],
+            ['Tanggal Akta Notaris', '', 'Tanggal', 'Tidak', 'Opsional jika belum ada'],
+        ]);
+
+        try {
+            $this->actingAs($this->superAdmin)
+                ->post(route('super_admin.jenis_perizinan.form.import_excel', $this->jenis), [
+                    'excel_file' => $mergeUpload,
+                    'import_mode' => 'merge',
+                ])
+                ->assertRedirect(route('super_admin.jenis_perizinan.form', $this->jenis))
+                ->assertSessionHas('success');
+
+            $this->jenis->refresh();
+            $this->assertCount(3, $this->jenis->form_config);
+            $this->assertSame('existing_only', $this->jenis->form_config[0]['name']);
+            $this->assertSame('Nama Yayasan Baru', $this->jenis->form_config[1]['label']);
+            $this->assertSame('Silahkan isi dengan huruf kapital', $this->jenis->form_config[1]['help_text']);
+            $this->assertSame('tanggal_akta_notaris', $this->jenis->form_config[2]['name']);
+            $this->assertSame('date', $this->jenis->form_config[2]['type']);
+            $this->assertSame('0', $this->jenis->form_config[2]['required']);
+        } finally {
+            @unlink($mergeUpload->getPathname());
+        }
+
+        // 4. Valid Replace import replaces all existing fields
+        $replaceUpload = $makeXlsxUpload([
+            ['label', 'key', 'type', 'required', 'help_text'],
+            ['Jumlah Tutor', 'jumlah_tutor', 'Angka', 'Ya', 'Masukkan angka'],
+        ]);
+
+        try {
+            $this->actingAs($this->superAdmin)
+                ->post(route('super_admin.jenis_perizinan.form.import_excel', $this->jenis), [
+                    'excel_file' => $replaceUpload,
+                    'import_mode' => 'replace',
+                ])
+                ->assertRedirect(route('super_admin.jenis_perizinan.form', $this->jenis))
+                ->assertSessionHas('success');
+
+            $this->jenis->refresh();
+            $this->assertCount(1, $this->jenis->form_config);
+            $this->assertSame('jumlah_tutor', $this->jenis->form_config[0]['name']);
+            $this->assertSame('number', $this->jenis->form_config[0]['type']);
+        } finally {
+            @unlink($replaceUpload->getPathname());
+        }
     }
 }

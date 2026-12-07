@@ -122,6 +122,9 @@ Route::middleware('auth')->group(function () {
             // Form Builder
             Route::get('jenis-perizinan/{jenisPerizinan}/form', [\App\Http\Controllers\Backend\SuperAdmin\JenisPerizinanFormController::class, 'edit'])->name('jenis_perizinan.form');
             Route::post('jenis-perizinan/{jenisPerizinan}/form', [\App\Http\Controllers\Backend\SuperAdmin\JenisPerizinanFormController::class, 'update'])->name('jenis_perizinan.form.update');
+            Route::get('jenis-perizinan/{jenisPerizinan}/form/template-excel', [\App\Http\Controllers\Backend\SuperAdmin\JenisPerizinanFormController::class, 'downloadTemplateExcel'])->name('jenis_perizinan.form.template_excel');
+            Route::get('jenis-perizinan/{jenisPerizinan}/form/export-excel', [\App\Http\Controllers\Backend\SuperAdmin\JenisPerizinanFormController::class, 'exportExcel'])->name('jenis_perizinan.form.export_excel');
+            Route::post('jenis-perizinan/{jenisPerizinan}/form/import-excel', [\App\Http\Controllers\Backend\SuperAdmin\JenisPerizinanFormController::class, 'importExcel'])->name('jenis_perizinan.form.import_excel');
 
             // Master Data: Jenjang Pendidikan
             Route::resource('jenjang', \App\Http\Controllers\Backend\SuperAdmin\JenjangController::class)->except('show', 'create', 'edit');

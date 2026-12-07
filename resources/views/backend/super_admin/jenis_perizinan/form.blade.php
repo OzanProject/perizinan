@@ -83,11 +83,42 @@
           <a href="{{ route('super_admin.jenis_perizinan.template', $jenisPerizinan) }}" class="btn btn-outline-info btn-action">
             <i class="fas fa-file-code mr-1"></i> Template Editor
           </a>
+          <div class="btn-group">
+            <button type="button" class="btn btn-outline-success btn-action dropdown-toggle" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
+              <i class="fas fa-file-excel mr-1"></i> Excel
+            </button>
+            <div class="dropdown-menu dropdown-menu-right shadow-sm">
+              <button type="button" class="dropdown-item font-weight-bold text-success" data-toggle="modal" data-target="#modalImportExcel">
+                <i class="fas fa-file-upload mr-2"></i> Import dari Excel (.xlsx/.csv)
+              </button>
+              <div class="dropdown-divider"></div>
+              <a class="dropdown-item" href="{{ route('super_admin.jenis_perizinan.form.template_excel', $jenisPerizinan) }}">
+                <i class="fas fa-download mr-2 text-primary"></i> Download Template Excel
+              </a>
+              <a class="dropdown-item" href="{{ route('super_admin.jenis_perizinan.form.export_excel', $jenisPerizinan) }}">
+                <i class="fas fa-file-export mr-2 text-info"></i> Export Form Saat Ini (.xlsx)
+              </a>
+            </div>
+          </div>
           <button type="button" onclick="addField()" class="btn btn-primary btn-action">
             <i class="fas fa-plus-circle mr-1"></i> Tambah Field
           </button>
         </div>
       </div>
+
+      @if(session('import_errors') && is_array(session('import_errors')))
+        <div class="alert alert-danger alert-dismissible fade show shadow-sm" role="alert">
+          <h6 class="font-weight-bold mb-1"><i class="fas fa-file-excel mr-1"></i> Detail Kesalahan Baris Excel:</h6>
+          <ul class="mb-0 pl-3 small">
+            @foreach(session('import_errors') as $impErr)
+              <li>{{ $impErr }}</li>
+            @endforeach
+          </ul>
+          <button type="button" class="close" data-dismiss="alert" aria-label="Close">
+            <span aria-hidden="true">&times;</span>
+          </button>
+        </div>
+      @endif
 
       @if($errors->any())
         <div class="alert alert-danger alert-dismissible fade show shadow-sm" role="alert">
@@ -348,6 +379,82 @@
     </div>
   </div>
 
+  <!-- Modal Import Excel -->
+  <div class="modal fade" id="modalImportExcel" tabindex="-1" role="dialog" aria-labelledby="modalImportExcelLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered" role="document">
+      <div class="modal-content border-0 shadow-lg" style="border-radius: 12px; overflow: hidden;">
+        <div class="modal-header bg-success text-white py-3">
+          <h5 class="modal-title font-weight-bold" id="modalImportExcelLabel">
+            <i class="fas fa-file-excel mr-2"></i> Import Struktur Form dari Excel
+          </h5>
+          <button type="button" class="close text-white" data-dismiss="modal" aria-label="Close">
+            <span aria-hidden="true">&times;</span>
+          </button>
+        </div>
+        <form action="{{ route('super_admin.jenis_perizinan.form.import_excel', $jenisPerizinan) }}" method="POST"
+          enctype="multipart/form-data" id="form-import-excel">
+          @csrf
+          <div class="modal-body p-4">
+            <div class="alert alert-light border small mb-3">
+              <div class="d-flex justify-content-between align-items-center flex-wrap mb-2" style="gap: 6px;">
+                <strong class="text-dark"><i class="fas fa-table text-success mr-1"></i> Format Kolom Excel:</strong>
+                <a href="{{ route('super_admin.jenis_perizinan.form.template_excel', $jenisPerizinan) }}" class="btn btn-xs btn-outline-primary font-weight-bold">
+                  <i class="fas fa-download mr-1"></i> Download Template (.xlsx)
+                </a>
+              </div>
+              <div class="text-muted">
+                <code>label</code> (wajib) &bull;
+                <code>key</code> (opsional, otomatis snake_case) &bull;
+                <code>type</code> (<code>text</code>/<code>number</code>/<code>date</code>/<code>textarea</code>) &bull;
+                <code>required</code> (<code>Ya</code>/<code>Tidak</code>) &bull;
+                <code>help_text</code> (keterangan pengisian)
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label class="small font-weight-bold text-uppercase text-muted">Pilih File Excel <span class="text-danger">*</span></label>
+              <div class="custom-file">
+                <input type="file" name="excel_file" id="excel_file" class="custom-file-input"
+                  accept=".xlsx,.xls,.csv" required>
+                <label class="custom-file-label" for="excel_file">Pilih file .xlsx, .xls, atau .csv...</label>
+              </div>
+              <small class="text-muted">Maksimal 2MB.</small>
+            </div>
+
+            <div class="form-group mb-0">
+              <label class="small font-weight-bold text-uppercase text-muted d-block mb-2">Mode Import</label>
+              <div class="custom-control custom-radio mb-2">
+                <input type="radio" id="importModeMerge" name="import_mode" value="merge" class="custom-control-input" checked>
+                <label class="custom-control-label" for="importModeMerge">
+                  <strong class="text-dark">Gabung &amp; Perbarui (Disarankan)</strong>
+                  <div class="small text-muted">Field baru ditambahkan, key yang sama diperbarui, field lama tetap aman.</div>
+                </label>
+              </div>
+              <div class="custom-control custom-radio">
+                <input type="radio" id="importModeReplace" name="import_mode" value="replace" class="custom-control-input">
+                <label class="custom-control-label" for="importModeReplace">
+                  <strong class="text-danger">Ganti Semua Field</strong>
+                  <div class="small text-muted">Seluruh field saat ini akan diganti dengan isi file Excel.</div>
+                </label>
+              </div>
+              @if(($existingSubmissionsCount ?? 0) > 0)
+                <div class="alert alert-warning py-2 px-3 small mt-2 mb-0">
+                  <i class="fas fa-exclamation-triangle mr-1"></i> Jenis izin ini sudah memiliki <strong>{{ $existingSubmissionsCount }} pengajuan</strong>. Disarankan memakai mode <strong>Gabung &amp; Perbarui</strong>.
+                </div>
+              @endif
+            </div>
+          </div>
+          <div class="modal-footer bg-light border-0 py-3 px-4">
+            <button type="button" class="btn btn-light border font-weight-bold" data-dismiss="modal">Batal</button>
+            <button type="submit" id="btn-submit-import-excel" class="btn btn-success font-weight-bold px-4 shadow-sm">
+              <i class="fas fa-upload mr-1"></i> Mulai Import
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
   @push('scripts')
     <script>
       let fieldCount = {{ $totalRenderedCount }};
@@ -525,6 +632,31 @@
           }
         }
       }
+
+      document.addEventListener('DOMContentLoaded', function () {
+        const excelInput = document.getElementById('excel_file');
+        if (excelInput) {
+          excelInput.addEventListener('change', function () {
+            const name = this.files && this.files[0] ? this.files[0].name : 'Pilih file .xlsx, .xls, atau .csv...';
+            const label = this.nextElementSibling;
+            if (label) label.textContent = name;
+          });
+        }
+
+        const importForm = document.getElementById('form-import-excel');
+        const importBtn = document.getElementById('btn-submit-import-excel');
+        if (importForm && importBtn) {
+          importForm.addEventListener('submit', function (e) {
+            const isReplace = document.getElementById('importModeReplace')?.checked;
+            if (isReplace && !confirm('Mode Ganti Semua akan mengganti seluruh konfigurasi field saat ini. Lanjutkan?')) {
+              e.preventDefault();
+              return;
+            }
+            importBtn.disabled = true;
+            importBtn.innerHTML = '<i class="fas fa-spinner fa-spin mr-1"></i> Mengimpor...';
+          });
+        }
+      });
     </script>
   @endpush
 @endsection
