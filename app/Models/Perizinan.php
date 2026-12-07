@@ -112,6 +112,84 @@ class Perizinan extends Model
     return route('perizinan.verify', $this->qr_token);
   }
 
+  /**
+   * Generate QR Code data URI (PNG dengan fallback SVG) berdasarkan getVerificationUrl().
+   */
+  public function generateQrDataUri(int $size = 82): ?string
+  {
+    $qrUrl = $this->getVerificationUrl();
+    if (!$qrUrl) {
+      return null;
+    }
+
+    try {
+      $qrCodePng = \SimpleSoftwareIO\QrCode\Facades\QrCode::format('png')->size($size)->margin(0)->generate($qrUrl);
+      return 'data:image/png;base64,' . base64_encode($qrCodePng);
+    } catch (\Throwable) {
+      $qrCodeSvg = \SimpleSoftwareIO\QrCode\Facades\QrCode::format('svg')->size($size)->margin(0)->generate($qrUrl);
+      if (!str_contains($qrCodeSvg, '<?xml')) {
+        $qrCodeSvg = '<?xml version="1.0" encoding="UTF-8"?>' . "\n" . $qrCodeSvg;
+      }
+      return 'data:image/svg+xml;base64,' . base64_encode($qrCodeSvg);
+    }
+  }
+
+  /**
+   * Perbarui gambar QR Code saat render/cetak ulang agar selalu mengikuti domain verifikasi terbaru
+   * (mis. setelah pindah domain) TANPA mengubah snapshot_html / document_hash di database.
+   */
+  public function refreshQrInRenderedHtml(string $html): string
+  {
+    if (empty($this->qr_token)) {
+      return $html;
+    }
+
+    if (stripos($html, 'QR Code') === false && stripos($html, 'print-qr-') === false) {
+      return $html;
+    }
+
+    $freshDataUri = $this->generateQrDataUri(82);
+    if (!$freshDataUri) {
+      return $html;
+    }
+
+    $replaced = false;
+
+    // 1. Ganti src pada semua <img ... alt="QR Code" ...>
+    $updated = preg_replace_callback(
+      '/<img\b[^>]*\balt=["\']QR Code["\'][^>]*>/i',
+      function ($match) use ($freshDataUri, &$replaced) {
+        $tag = $match[0];
+        if (preg_match('/\bsrc=["\'][^"\']*["\']/i', $tag)) {
+          $replaced = true;
+          return preg_replace('/\bsrc=["\'][^"\']*["\']/i', 'src="' . $freshDataUri . '"', $tag, 1);
+        }
+        return $tag;
+      },
+      $html
+    );
+
+    if (is_string($updated)) {
+      $html = $updated;
+    }
+
+    // 2. Fallback: ganti <img src="..."> di dalam kontainer .print-qr-inline / .print-qr-floating jika belum punya alt="QR Code"
+    if (!$replaced) {
+      $fallback = preg_replace_callback(
+        '/(<div\b[^>]*class=["\'][^"\']*print-qr-(?:inline|floating)[^"\']*["\'][^>]*>.*?<img\b[^>]*\bsrc=["\'])([^"\']*)(["\'][^>]*>)/is',
+        function ($match) use ($freshDataUri) {
+          return $match[1] . $freshDataUri . $match[3];
+        },
+        $html
+      );
+      if (is_string($fallback)) {
+        $html = $fallback;
+      }
+    }
+
+    return $html;
+  }
+
   // =========================================================================
   // ACCESSOR
   // =========================================================================
@@ -159,20 +237,9 @@ class Perizinan extends Model
     // ── QR Code (ukuran aman: 58x58px) ──────────────────────────────────────
     $qrImage      = '';
     $qrCodeBase64 = '';
-    if ($qrUrl = $this->getVerificationUrl()) {
-      try {
-        $qrCodePng    = \SimpleSoftwareIO\QrCode\Facades\QrCode::format('png')->size(82)->margin(0)->generate($qrUrl);
-        $qrCodeBase64 = base64_encode($qrCodePng);
-        $qrImage      = '<img src="data:image/png;base64,' . $qrCodeBase64 . '" style="width:58px;height:58px;display:inline-block;" alt="QR Code">';
-      } catch (\Exception $e) {
-        // Fallback to SVG if PNG fails (e.g., ext-imagick missing)
-        $qrCodeSvg    = \SimpleSoftwareIO\QrCode\Facades\QrCode::format('svg')->size(82)->margin(0)->generate($qrUrl);
-        if (!str_contains($qrCodeSvg, '<?xml')) {
-            $qrCodeSvg = '<?xml version="1.0" encoding="UTF-8"?>' . "\n" . $qrCodeSvg;
-        }
-        $qrCodeBase64 = base64_encode($qrCodeSvg);
-        $qrImage      = '<img src="data:image/svg+xml;base64,' . $qrCodeBase64 . '" style="width:58px;height:58px;display:inline-block;" alt="QR Code">';
-      }
+    if ($qrDataUri = $this->generateQrDataUri(82)) {
+      $qrCodeBase64 = str_contains($qrDataUri, ',') ? explode(',', $qrDataUri, 2)[1] : $qrDataUri;
+      $qrImage      = '<img src="' . $qrDataUri . '" style="width:58px;height:58px;display:inline-block;" alt="QR Code">';
     }
 
     // ── Variabel global ──────────────────────────────────────────────────────

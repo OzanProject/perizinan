@@ -249,7 +249,7 @@
                           </div>
                         </div>
                         <small class="text-muted d-block mt-2" style="font-size: 11px;">
-                          <i class="fas fa-info-circle mr-1"></i> Berlaku untuk cetak HTML, PDF, dan Word pada dokumen baru/belum terbit (dokumen terbit lama tetap terkunci/immutable).
+                          <i class="fas fa-info-circle mr-1"></i> Berlaku otomatis untuk cetak HTML, PDF, dan Word — termasuk cetak ulang dokumen lama tanpa mengubah keaslian arsip/hash dokumen.
                         </small>
                       </div>
                     </div>

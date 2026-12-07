@@ -120,6 +120,7 @@ class RenderHtmlAction
 
         $pimpinanNama = $perizinan->pimpinan_nama ?: ($perizinan->dinas->pimpinan_nama ?? '');
         $html = Perizinan::migrateFloatingQrToSignatureRow($html, $pimpinanNama);
+        $html = $perizinan->refreshQrInRenderedHtml($html);
 
         $watermarkHtml = $this->buildWatermarkHtml($perizinan, $paperSize, $orientation === 'landscape', $forPdf ? 'fixed' : 'absolute');
 
@@ -139,6 +140,9 @@ class RenderHtmlAction
         // Migrasi QR floating dari snapshot lama agar tetap sejajar lurus dengan TTD Kepala Dinas
         $pimpinanNama = $perizinan->pimpinan_nama ?: ($perizinan->dinas->pimpinan_nama ?? '');
         $body = Perizinan::migrateFloatingQrToSignatureRow($body, $pimpinanNama);
+        if (!empty($snapshot)) {
+            $body = $perizinan->refreshQrInRenderedHtml($body);
+        }
         
         // Hapus paragraf kosong di awal/akhir agar tidak memicu halaman kosong,
         // lalu padatkan paragraf kosong di tengah menjadi satu spacer rapi

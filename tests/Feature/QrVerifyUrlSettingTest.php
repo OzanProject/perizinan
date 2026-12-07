@@ -173,4 +173,42 @@ class QrVerifyUrlSettingTest extends TestCase
             ->assertSee('URL Verifikasi Barcode / QR Code')
             ->assertSee('https://perizinan.disdik.garutkab.go.id/verify/');
     }
+
+    public function test_reprinting_old_snapshot_refreshes_qr_to_new_domain_without_breaking_document_hash(): void
+    {
+        $oldSnapshot = '<p>Nomor: 001/DISDIK/2026</p><div class="print-qr-inline"><img src="data:image/png;base64,OLD_DOMAIN_QR_PAYLOAD" style="width:58px;height:58px;" alt="QR Code"></div>';
+        $originalHash = hash('sha256', $oldSnapshot);
+
+        $perizinan = Perizinan::create([
+            'dinas_id' => $this->dinas->id,
+            'lembaga_id' => $this->lembaga->id,
+            'jenis_perizinan_id' => $this->jenis->id,
+            'status' => PerizinanStatus::SELESAI->value,
+            'nomor_surat' => '001/DISDIK/2026',
+            'snapshot_html' => $oldSnapshot,
+            'document_hash' => $originalHash,
+        ]);
+
+        // Dinas migrates to new production domain
+        $this->dinas->update(['qr_verify_base_url' => 'https://perizinan.pauddikmasdisdikgarut.my.id']);
+        $perizinan->refresh()->load('dinas');
+
+        $expectedFreshDataUri = $perizinan->generateQrDataUri(82);
+        $this->assertNotNull($expectedFreshDataUri);
+
+        $rendered = app(\App\Actions\Perizinan\RenderHtmlAction::class)->handle($perizinan, 'F4', 'portrait', false);
+
+        // Fresh QR from new domain is injected into printed output
+        $this->assertStringNotContainsString('OLD_DOMAIN_QR_PAYLOAD', $rendered);
+        $this->assertStringContainsString($expectedFreshDataUri, $rendered);
+
+        // Database snapshot & document_hash remain untouched and verification stays valid
+        $perizinan->refresh();
+        $this->assertSame($oldSnapshot, $perizinan->snapshot_html);
+        $this->assertSame($originalHash, $perizinan->document_hash);
+
+        $this->get(route('perizinan.verify', $perizinan->qr_token))
+            ->assertOk()
+            ->assertViewHas('verificationState', 'valid');
+    }
 }
