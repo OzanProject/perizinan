@@ -76,6 +76,19 @@ class JenisPerizinanTemplateTest extends TestCase
         $response->assertSee('paper-f4-landscape has-border', false);
         // Watermark sits behind editor text (z-index: 0)
         $response->assertSee('z-index: 0;', false);
+        // Without TinyMCE Cloud API key, fall back to jsDelivr TinyMCE (no read-only domain lock)
+        $response->assertSee('https://cdn.jsdelivr.net/npm/tinymce@6.8.3/tinymce.min.js', false);
+        $response->assertDontSee('no-api-key/tinymce', false);
+    }
+
+    public function test_uses_tiny_cloud_script_when_dinas_has_valid_api_key(): void
+    {
+        $this->dinas->update(['tinymce_api_key' => 'custom-cloud-key-123']);
+
+        $this->actingAs($this->superAdmin)
+            ->get(route('super_admin.jenis_perizinan.template', $this->jenisPerizinan))
+            ->assertOk()
+            ->assertSee('https://cdn.tiny.cloud/1/custom-cloud-key-123/tinymce/7/tinymce.min.js', false);
     }
 
     public function test_update_sanitizes_xss_restores_logo_placeholder_and_removes_docx_when_requested(): void

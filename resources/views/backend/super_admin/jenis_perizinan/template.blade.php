@@ -130,10 +130,10 @@
 
       <div class="card-body p-0 d-flex flex-column overflow-hidden" style="background-color: #e9ecef;">
 
-        <div class="overflow-auto custom-scrollbar d-flex justify-content-center py-4" id="workspace-container"
+        <div class="overflow-auto custom-scrollbar text-center py-4 px-3" id="workspace-container"
           style="height: 62vh; transition: all 0.3s ease;">
 
-          <form id="template-form" action="{{ route('super_admin.jenis_perizinan.template.update', $jenisPerizinan) }}"
+          <form id="template-form" class="d-inline-block text-left" action="{{ route('super_admin.jenis_perizinan.template.update', $jenisPerizinan) }}"
             method="POST" enctype="multipart/form-data">
             @csrf
             <input type="hidden" name="template_html" id="template-input">
@@ -413,12 +413,17 @@
 
   {{-- TinyMCE & Editor Integration --}}
   @push('scripts')
-    <script src="https://cdn.tiny.cloud/1/{{ $dinas->tinymce_api_key ?: env('TINYMCE_API_KEY', 'no-api-key') }}/tinymce/7/tinymce.min.js"
-      referrerpolicy="origin"></script>
+    @php
+      $tinymceKey = trim((string) ($dinas->tinymce_api_key ?: env('TINYMCE_API_KEY', '')));
+      $tinymceSrc = ($tinymceKey !== '' && $tinymceKey !== 'no-api-key')
+          ? "https://cdn.tiny.cloud/1/{$tinymceKey}/tinymce/7/tinymce.min.js"
+          : 'https://cdn.jsdelivr.net/npm/tinymce@6.8.3/tinymce.min.js';
+    @endphp
+    <script src="{{ $tinymceSrc }}" referrerpolicy="origin"></script>
 
     <script>
       window.TemplateEditorConfig = {
-        tinymceApiKey: @json($dinas->tinymce_api_key ?: env('TINYMCE_API_KEY', 'no-api-key')),
+        tinymceApiKey: @json($tinymceKey),
         logoUrl: @json($logoUrl ?? ''),
         presets: @json($presets ?? []),
         savedBorderType: @json($selectedBorderType),

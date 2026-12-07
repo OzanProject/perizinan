@@ -62,6 +62,9 @@ const TemplateEditor = (function () {
             setup: function (editor) {
                 editorInstance = editor;
                 editor.on('init', function () {
+                    if (editor.mode && typeof editor.mode.isReadOnly === 'function' && editor.mode.isReadOnly()) {
+                        editor.mode.set('design');
+                    }
                     const currentData = editor.getContent();
                     editor.setContent(processVariablesForView(currentData));
                     updatePaperSize();
@@ -323,14 +326,37 @@ const TemplateEditor = (function () {
 
     function revertVariablesForSave(html) {
         if (!html) return '';
-        if (config.logoUrl) {
-            html = html.replace(/<img[^>]*data-logo=["']?1["']?[^>]*>/gi, '[LOGO_DINAS]');
-            const escapedUrl = config.logoUrl.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-            const regex = new RegExp(`<img[^>]*src=["']${escapedUrl}["'][^>]*>`, 'gi');
-            html = html.replace(regex, '[LOGO_DINAS]');
+
+        try {
+            const container = document.createElement('div');
+            container.innerHTML = html;
+
+            container.querySelectorAll('.var-badge').forEach(badge => {
+                const tokenMatch = (badge.textContent || '').match(/\[[A-Z0-9_:]+\]/);
+                if (tokenMatch) {
+                    badge.replaceWith(document.createTextNode(tokenMatch[0]));
+                }
+            });
+
+            container.querySelectorAll('img').forEach(img => {
+                const isLogoAttr = img.getAttribute('data-logo') === '1';
+                const src = img.getAttribute('src') || '';
+                if (isLogoAttr || (config.logoUrl && src === config.logoUrl)) {
+                    img.replaceWith(document.createTextNode('[LOGO_DINAS]'));
+                }
+            });
+
+            return container.innerHTML;
+        } catch (e) {
+            if (config.logoUrl) {
+                html = html.replace(/<img[^>]*data-logo=["']?1["']?[^>]*>/gi, '[LOGO_DINAS]');
+                const escapedUrl = config.logoUrl.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                const regex = new RegExp(`<img[^>]*src=["']${escapedUrl}["'][^>]*>`, 'gi');
+                html = html.replace(regex, '[LOGO_DINAS]');
+            }
+            html = html.replace(/<span[^>]*class="[^"]*var-badge[^"]*"[^>]*>\[([A-Z0-9_:]+)\]<\/span>/g, '[$1]');
+            return html;
         }
-        html = html.replace(/<span[^>]*class="[^"]*var-badge[^"]*"[^>]*>\[([A-Z0-9_:]+)\]<\/span>/g, '[$1]');
-        return html;
     }
 
     function getCurrentTemplateHtml() {
