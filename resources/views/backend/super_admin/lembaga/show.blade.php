@@ -43,7 +43,7 @@
                             <b>NPSN</b> <a class="float-right font-weight-bold text-dark">{{ $lembaga->npsn }}</a>
                         </li>
                         <li class="list-group-item">
-                            <b>Sejak</b> <a class="float-right text-muted">{{ $lembaga->created_at->format('d M Y') }}</a>
+                            <b>Sejak</b> <a class="float-right text-muted">{{ $lembaga->created_at?->format('d M Y') ?? '-' }}</a>
                         </li>
                     </ul>
                 </div>
@@ -96,7 +96,7 @@
                 <div class="col-md-4">
                     <div class="small-box bg-success shadow-sm border-0">
                         <div class="inner">
-                            <h3>{{ $lembaga->perizinans->where('status', \App\Enums\PerizinanStatus::SELESAI->value)->count() }}</h3>
+                            <h3>{{ $lembaga->perizinans->whereIn('status', [\App\Enums\PerizinanStatus::SIAP_DIAMBIL->value, \App\Enums\PerizinanStatus::SELESAI->value])->count() }}</h3>
                             <p>Izin Terbit</p>
                         </div>
                         <div class="icon">
@@ -107,7 +107,7 @@
                 <div class="col-md-4">
                     <div class="small-box bg-warning shadow-sm border-0 text-white">
                         <div class="inner">
-                            <h3 class="text-white">{{ $lembaga->perizinans->whereNotIn('status', [\App\Enums\PerizinanStatus::SELESAI->value, \App\Enums\PerizinanStatus::DITOLAK->value])->count() }}</h3>
+                            <h3 class="text-white">{{ $lembaga->perizinans->whereNotIn('status', [\App\Enums\PerizinanStatus::SIAP_DIAMBIL->value, \App\Enums\PerizinanStatus::SELESAI->value, \App\Enums\PerizinanStatus::DITOLAK->value])->count() }}</h3>
                             <p class="text-white">Dalam Proses</p>
                         </div>
                         <div class="icon">
@@ -123,6 +123,13 @@
                     <h3 class="card-title font-weight-bold"><i class="fas fa-map-marker-alt mr-2 text-danger"></i> Lokasi & Alamat</h3>
                 </div>
                 <div class="card-body">
+                    @if($lembaga->kecamatan)
+                        <div class="mb-2">
+                            <span class="badge badge-light border text-dark px-2 py-1">
+                                <i class="fas fa-map-pin mr-1 text-danger"></i> Kecamatan {{ $lembaga->kecamatan }}
+                            </span>
+                        </div>
+                    @endif
                     <p class="mb-0 text-secondary" style="line-height: 1.6;">
                         {{ $lembaga->alamat }}
                     </p>
@@ -151,15 +158,15 @@
                             <tbody>
                                 @forelse($lembaga->perizinans->take(5) as $p)
                                     <tr>
-                                        <td class="px-4 py-3 align-middle font-weight-bold text-dark">{{ $p->jenisPerizinan->nama_jenis }}</td>
-                                        <td class="align-middle text-muted small">{{ $p->created_at->format('d/m/Y') }}</td>
+                                        <td class="px-4 py-3 align-middle font-weight-bold text-dark">{{ $p->jenisPerizinan->nama ?? '-' }}</td>
+                                        <td class="align-middle text-muted small">{{ $p->created_at?->format('d/m/Y') ?? '-' }}</td>
                                         <td class="align-middle text-center">
                                             @php
-                                                $status = \App\Enums\PerizinanStatus::from($p->status);
-                                                $color = $status->color() == 'success' ? 'success' : ($status->color() == 'primary' ? 'primary' : ($status->color() == 'warning' ? 'warning' : 'danger'));
+                                                $status = \App\Enums\PerizinanStatus::tryFrom($p->status);
+                                                $color = $status ? $status->color() : 'secondary';
                                             @endphp
                                             <span class="badge badge-{{ $color }} px-3 py-1 small rounded-pill shadow-sm">
-                                                {{ $status->label() }}
+                                                {{ $status ? $status->label() : $p->status }}
                                             </span>
                                         </td>
                                         <td class="text-right align-middle px-4">

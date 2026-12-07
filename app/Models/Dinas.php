@@ -19,6 +19,7 @@ class Dinas extends Model
     'telepon',
     'email',
     'website',
+    'qr_verify_base_url',
     'provinsi',
     'kota',
     'pimpinan_nama',
@@ -69,5 +70,79 @@ class Dinas extends Model
   public function landingPageSetting()
   {
     return $this->hasOne(LandingPageSetting::class);
+  }
+
+  /**
+   * Normalisasi URL dasar verifikasi QR Code agar tidak rusak / dobel path /verify.
+   * Mengembalikan null jika kosong atau tidak valid.
+   */
+  public static function normalizeQrVerifyBaseUrl(?string $raw): ?string
+  {
+    $value = trim((string) $raw);
+    if ($value === '') {
+      return null;
+    }
+
+    $parts = parse_url($value);
+    if (!is_array($parts)) {
+      return null;
+    }
+
+    $scheme = strtolower((string) ($parts['scheme'] ?? ''));
+    $host = strtolower((string) ($parts['host'] ?? ''));
+
+    if (!in_array($scheme, ['http', 'https'], true) || $host === '') {
+      return null;
+    }
+
+    // Tolak host dengan karakter ilegal / spasi
+    if (!preg_match('/^[a-z0-9.-]+$/', $host)) {
+      return null;
+    }
+
+    $port = isset($parts['port']) ? ':' . (int) $parts['port'] : '';
+    $path = (string) ($parts['path'] ?? '');
+
+    // Jika admin tidak sengaja menempel link lengkap ".../verify/..." atau ".../verify", potong bagian /verify*
+    $path = preg_replace('#/verify(?:/.*)?$#i', '', $path) ?? '';
+    $path = rtrim($path, '/');
+
+    return $scheme . '://' . $host . $port . $path;
+  }
+
+  /**
+   * URL dasar efektif yang dipakai untuk QR Code (custom setting dinas, atau fallback domain aktif).
+   */
+  public function getEffectiveQrBaseUrl(): string
+  {
+    $custom = self::normalizeQrVerifyBaseUrl($this->qr_verify_base_url);
+    if ($custom !== null) {
+      return $custom;
+    }
+
+    return rtrim(url('/'), '/');
+  }
+
+  /**
+   * Deteksi apakah URL dasar QR masih menunjuk ke domain/IP lokal (tidak dapat di-scan dari HP publik).
+   */
+  public function isQrBaseUrlLocal(?string $url = null): bool
+  {
+    $target = $url ?? $this->getEffectiveQrBaseUrl();
+    $host = strtolower((string) (parse_url($target, PHP_URL_HOST) ?? ''));
+
+    if ($host === '' || in_array($host, ['localhost', '127.0.0.1', '::1'], true)) {
+      return true;
+    }
+
+    if (preg_match('/\.(test|local|localhost|invalid)$/i', $host)) {
+      return true;
+    }
+
+    if (filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
+      return filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false;
+    }
+
+    return false;
   }
 }

@@ -93,6 +93,25 @@ class Perizinan extends Model
     ], true);
   }
 
+  /**
+   * URL publik verifikasi QR Code (memprioritaskan settingan khusus Dinas, fallback ke domain aktif).
+   */
+  public function getVerificationUrl(): ?string
+  {
+    if (empty($this->qr_token)) {
+      return null;
+    }
+
+    $dinas = $this->relationLoaded('dinas') ? $this->dinas : $this->dinas()->first();
+    $customBase = $dinas ? Dinas::normalizeQrVerifyBaseUrl($dinas->qr_verify_base_url) : null;
+
+    if ($customBase !== null) {
+      return $customBase . '/verify/' . rawurlencode($this->qr_token);
+    }
+
+    return route('perizinan.verify', $this->qr_token);
+  }
+
   // =========================================================================
   // ACCESSOR
   // =========================================================================
@@ -140,8 +159,7 @@ class Perizinan extends Model
     // ── QR Code (ukuran aman: 58x58px) ──────────────────────────────────────
     $qrImage      = '';
     $qrCodeBase64 = '';
-    if ($this->qr_token) {
-      $qrUrl        = route('perizinan.verify', $this->qr_token);
+    if ($qrUrl = $this->getVerificationUrl()) {
       try {
         $qrCodePng    = \SimpleSoftwareIO\QrCode\Facades\QrCode::format('png')->size(82)->margin(0)->generate($qrUrl);
         $qrCodeBase64 = base64_encode($qrCodePng);

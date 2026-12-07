@@ -3,12 +3,15 @@
 namespace App\Http\Controllers\Backend\SuperAdmin;
 
 use App\Http\Controllers\Controller;
+use App\Models\Dinas;
+use App\Models\Perizinan;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\DB;
+use SimpleSoftwareIO\QrCode\Facades\QrCode;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class SettingController extends Controller
@@ -17,7 +20,40 @@ class SettingController extends Controller
   {
     $user = Auth::user();
     $dinas = $user->dinas;
-    return view('backend.super_admin.settings.index', compact('user', 'dinas'));
+
+    $effectiveQrBaseUrl = $dinas ? $dinas->getEffectiveQrBaseUrl() : rtrim(url('/'), '/');
+    $isQrUrlLocal = $dinas ? $dinas->isQrBaseUrlLocal($effectiveQrBaseUrl) : false;
+
+    $samplePerizinan = $dinas
+      ? Perizinan::where('dinas_id', $dinas->id)
+          ->whereNotNull('qr_token')
+          ->latest()
+          ->first()
+      : null;
+
+    $sampleQrToken = $samplePerizinan?->qr_token ?: 'contoh-token-verifikasi';
+    $sampleQrUrl = $effectiveQrBaseUrl . '/verify/' . rawurlencode($sampleQrToken);
+
+    $sampleQrSvgDataUri = null;
+    try {
+      $svg = QrCode::format('svg')->size(110)->margin(1)->generate($sampleQrUrl);
+      if (!str_contains($svg, '<?xml')) {
+        $svg = '<?xml version="1.0" encoding="UTF-8"?>' . "\n" . $svg;
+      }
+      $sampleQrSvgDataUri = 'data:image/svg+xml;base64,' . base64_encode($svg);
+    } catch (\Throwable) {
+      $sampleQrSvgDataUri = null;
+    }
+
+    return view('backend.super_admin.settings.index', compact(
+      'user',
+      'dinas',
+      'effectiveQrBaseUrl',
+      'isQrUrlLocal',
+      'sampleQrToken',
+      'sampleQrUrl',
+      'sampleQrSvgDataUri'
+    ));
   }
 
   public function updateProfile(Request $request)
@@ -59,6 +95,16 @@ class SettingController extends Controller
       'telepon' => 'nullable|string|max:50',
       'email' => 'nullable|email|max:100',
       'website' => 'nullable|string|max:100',
+      'qr_verify_base_url' => [
+        'nullable',
+        'string',
+        'max:255',
+        function ($attribute, $value, $fail) {
+          if (trim((string) $value) !== '' && Dinas::normalizeQrVerifyBaseUrl($value) === null) {
+            $fail('URL Verifikasi QR harus diawali http:// atau https:// dengan domain yang valid (contoh: https://perizinan.disdik.garutkab.go.id).');
+          }
+        },
+      ],
       'kabupaten' => 'nullable|string|max:255',
       'provinsi' => 'nullable|string|max:255',
       'pimpinan_nama' => 'required|string|max:255',
@@ -84,7 +130,8 @@ class SettingController extends Controller
     $dinas->telepon = $request->telepon;
     $dinas->email = $request->email;
     $dinas->website = $request->website;
-    $dinas->kabupaten = $request->kabupaten;
+    $dinas->qr_verify_base_url = Dinas::normalizeQrVerifyBaseUrl($request->qr_verify_base_url);
+    $dinas->kabupaten = $request->filled('kabupaten') ? $request->kabupaten : ($dinas->kabupaten ?? '');
     $dinas->provinsi = $request->provinsi;
     $dinas->pimpinan_nama = $request->pimpinan_nama;
     $dinas->pimpinan_jabatan = $request->pimpinan_jabatan;

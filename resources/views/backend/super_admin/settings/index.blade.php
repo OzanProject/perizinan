@@ -182,7 +182,7 @@
                           </label>
                         </div>
                       </div>
-                      <div class="form-group mb-0">
+                      <div class="form-group">
                         <label class="small font-weight-bold text-muted text-uppercase">Stempel Digital (PNG)</label>
                         <div class="d-flex align-items-center bg-light p-2 rounded">
                           <div id="stempel-preview-container"
@@ -200,6 +200,57 @@
                             <input type="file" name="stempel_img" class="d-none" accept="image/png">
                           </label>
                         </div>
+                      </div>
+
+                      <hr class="my-3">
+                      <div class="bg-light p-3 rounded border">
+                        <h6 class="font-weight-bold text-dark mb-2">
+                          <i class="fas fa-qrcode text-primary mr-1"></i> URL Verifikasi Barcode / QR Code
+                        </h6>
+                        <div class="form-group mb-2">
+                          <label class="x-small font-weight-bold text-muted text-uppercase">Domain Aplikasi Perizinan (Opsional)</label>
+                          <input type="text" name="qr_verify_base_url" id="qr_verify_base_url"
+                            value="{{ old('qr_verify_base_url', $dinas->qr_verify_base_url) }}"
+                            class="form-control form-control-sm @error('qr_verify_base_url') is-invalid @enderror"
+                            placeholder="https://perizinan.disdik.garutkab.go.id">
+                          @error('qr_verify_base_url')
+                            <span class="invalid-feedback" role="alert">
+                              <strong>{{ $message }}</strong>
+                            </span>
+                          @enderror
+                          <small class="text-muted d-block mt-1">
+                            Kosongkan agar otomatis mengikuti domain web aktif. Isi domain publik aplikasi <strong>perizinan ini</strong> (bukan web profil dinas terpisah) agar QR Code tetap valid meski dicetak dari localhost/IP internal.
+                          </small>
+                        </div>
+
+                        <div class="p-2 bg-white rounded border mt-2">
+                          <div class="d-flex align-items-center">
+                            @if(!empty($sampleQrSvgDataUri))
+                              <div class="mr-3 text-center flex-shrink-0">
+                                <img src="{{ $sampleQrSvgDataUri }}" alt="Preview QR"
+                                  class="border rounded p-1 bg-white" style="width: 72px; height: 72px;">
+                                <div class="text-muted" style="font-size: 10px;">QR Tersimpan</div>
+                              </div>
+                            @endif
+                            <div class="flex-grow-1" style="min-width: 0;">
+                              <div class="x-small font-weight-bold text-muted text-uppercase mb-1">Preview Link Hasil Scan</div>
+                              <code id="qr-url-live-preview" class="d-block small text-primary text-break">{{ $sampleQrUrl ?? (rtrim(url('/'), '/') . '/verify/contoh-token-verifikasi') }}</code>
+                              <div id="qr-url-local-warning" class="mt-2 {{ ($isQrUrlLocal ?? false) ? '' : 'd-none' }}">
+                                <span class="badge badge-warning text-dark">
+                                  <i class="fas fa-exclamation-triangle mr-1"></i> Domain Lokal — tidak bisa di-scan dari HP publik
+                                </span>
+                              </div>
+                              <div id="qr-url-invalid-warning" class="mt-2 d-none">
+                                <span class="badge badge-danger">
+                                  <i class="fas fa-times-circle mr-1"></i> Format harus diawali https:// atau http://
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                        <small class="text-muted d-block mt-2" style="font-size: 11px;">
+                          <i class="fas fa-info-circle mr-1"></i> Berlaku untuk cetak HTML, PDF, dan Word pada dokumen baru/belum terbit (dokumen terbit lama tetap terkunci/immutable).
+                        </small>
                       </div>
                     </div>
                     <div class="col-md-6">
@@ -951,12 +1002,63 @@
         if (typeof bsCustomFileInput !== 'undefined') {
           bsCustomFileInput.init();
         }
+
+        // Live preview & local-host warning untuk URL Verifikasi QR Code
+        const qrInput = document.getElementById('qr_verify_base_url');
+        const qrPreview = document.getElementById('qr-url-live-preview');
+        const qrLocalWarn = document.getElementById('qr-url-local-warning');
+        const qrInvalidWarn = document.getElementById('qr-url-invalid-warning');
+        const defaultQrBase = @json(rtrim(url('/'), '/'));
+        const sampleQrToken = @json($sampleQrToken ?? 'contoh-token-verifikasi');
+
+        function isLocalHost(host) {
+          const h = (host || '').toLowerCase();
+          if (!h || h === 'localhost' || h === '127.0.0.1' || h === '::1') return true;
+          if (/\.(test|local|localhost|invalid)$/i.test(h)) return true;
+          if (/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[0-1])\.)/.test(h)) return true;
+          return false;
+        }
+
+        function updateQrUrlPreview() {
+          if (!qrInput || !qrPreview) return;
+          const raw = qrInput.value.trim();
+
+          if (raw === '') {
+            qrPreview.textContent = defaultQrBase + '/verify/' + encodeURIComponent(sampleQrToken);
+            if (qrInvalidWarn) qrInvalidWarn.classList.add('d-none');
+            try {
+              const u = new URL(defaultQrBase);
+              if (qrLocalWarn) qrLocalWarn.classList.toggle('d-none', !isLocalHost(u.hostname));
+            } catch (e) {}
+            return;
+          }
+
+          try {
+            const u = new URL(raw);
+            if (u.protocol !== 'http:' && u.protocol !== 'https:') {
+              throw new Error('Invalid scheme');
+            }
+            const cleanPath = u.pathname.replace(/\/verify(?:\/.*)?$/i, '').replace(/\/+$/, '');
+            const normalized = u.origin + cleanPath;
+            qrPreview.textContent = normalized + '/verify/' + encodeURIComponent(sampleQrToken);
+            if (qrInvalidWarn) qrInvalidWarn.classList.add('d-none');
+            if (qrLocalWarn) qrLocalWarn.classList.toggle('d-none', !isLocalHost(u.hostname));
+          } catch (e) {
+            if (qrInvalidWarn) qrInvalidWarn.classList.remove('d-none');
+            if (qrLocalWarn) qrLocalWarn.classList.add('d-none');
+          }
+        }
+
+        if (qrInput) {
+          qrInput.addEventListener('input', updateQrUrlPreview);
+          updateQrUrlPreview();
+        }
       });
 
       // Auto-switch to tab if error exists or session specific
       @if($errors->hasAny(['current_password', 'password']))
         $('#tab-security-link').tab('show');
-      @elseif($errors->hasAny(['app_name', 'kode_surat', 'pimpinan_nama', 'pimpinan_jabatan', 'watermark_size']))
+      @elseif($errors->hasAny(['app_name', 'kode_surat', 'pimpinan_nama', 'pimpinan_jabatan', 'watermark_size', 'qr_verify_base_url']))
         $('#tab-instansi-link').tab('show');
       @endif
 

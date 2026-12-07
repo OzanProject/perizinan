@@ -86,11 +86,10 @@ class DocxTemplateService
      */
     public function getQrDataUri(Perizinan $perizinan, int $size = 82): ?string
     {
-        if (!$perizinan->qr_token) {
+        $qrUrl = $perizinan->getVerificationUrl();
+        if (!$qrUrl) {
             return null;
         }
-
-        $qrUrl = route('perizinan.verify', $perizinan->qr_token);
 
         try {
             $png = QrCode::format('png')->size($size)->margin(0)->generate($qrUrl);
@@ -119,7 +118,10 @@ class DocxTemplateService
 
     private function createQrTempPng(Perizinan $perizinan): ?string
     {
-        $qrUrl = route('perizinan.verify', $perizinan->qr_token);
+        $qrUrl = $perizinan->getVerificationUrl();
+        if (!$qrUrl) {
+            return null;
+        }
         $png = null;
 
         try {

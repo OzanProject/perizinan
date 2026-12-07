@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Backend\SuperAdmin;
 
 use App\Http\Controllers\Controller;
+use App\Models\Jenjang;
 use App\Models\Lembaga;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -10,6 +11,10 @@ use Illuminate\Support\Facades\Storage;
 
 class LembagaController extends Controller
 {
+  private const FALLBACK_JENJANG = [
+    'KB', 'TK', 'PAUD', 'SPS', 'TPA', 'SD', 'SMP', 'SMA', 'SMK', 'PKBM', 'LKP',
+  ];
+
   public function index(Request $request)
   {
     $dinasId = Auth::user()->dinas_id;
@@ -17,7 +22,14 @@ class LembagaController extends Controller
       ->with([
         'users' => function ($q) {
           $q->role('admin_lembaga');
-        }
+        },
+      ])
+      ->withCount([
+        'users',
+        'perizinans',
+        'perizinans as total_perizinans_count' => function ($q) {
+          $q->withTrashed();
+        },
       ]);
 
     if ($request->filled('search')) {
@@ -38,6 +50,17 @@ class LembagaController extends Controller
       $query->where('kecamatan', $request->get('kecamatan'));
     }
 
+    $statusAdmin = (string) $request->get('status_admin', '');
+    if ($statusAdmin === 'has_admin') {
+      $query->whereHas('users', function ($q) {
+        $q->role('admin_lembaga');
+      });
+    } elseif ($statusAdmin === 'no_admin') {
+      $query->whereDoesntHave('users', function ($q) {
+        $q->role('admin_lembaga');
+      });
+    }
+
     $sort = $request->get('sort', 'terbaru');
     match ($sort) {
       'az' => $query->orderBy('nama_lembaga', 'asc'),
@@ -46,14 +69,27 @@ class LembagaController extends Controller
       default => $query->latest(),
     };
 
-    $lembagas = $query->paginate(10)->withQueryString();
+    $allowedPerPage = [10, 25, 50, 100];
+    $perPage = (int) $request->get('per_page', 10);
+    if (!in_array($perPage, $allowedPerPage, true)) {
+      $perPage = 10;
+    }
 
-    $jenjangList = Lembaga::where('dinas_id', $dinasId)
+    $lembagas = $query->paginate($perPage)->withQueryString();
+
+    $masterJenjang = Jenjang::where('is_active', true)->orderBy('nama')->pluck('nama');
+    $existingJenjang = Lembaga::where('dinas_id', $dinasId)
       ->whereNotNull('jenjang')
       ->where('jenjang', '!=', '')
       ->distinct()
-      ->orderBy('jenjang')
       ->pluck('jenjang');
+
+    $jenjangList = $masterJenjang
+      ->merge($existingJenjang)
+      ->filter()
+      ->unique()
+      ->sort()
+      ->values();
 
     $kecamatanList = Lembaga::where('dinas_id', $dinasId)
       ->whereNotNull('kecamatan')
@@ -62,17 +98,31 @@ class LembagaController extends Controller
       ->orderBy('kecamatan')
       ->pluck('kecamatan');
 
+    $totalLembaga = Lembaga::where('dinas_id', $dinasId)->count();
+    $hasAdminCount = Lembaga::where('dinas_id', $dinasId)
+      ->whereHas('users', function ($q) {
+        $q->role('admin_lembaga');
+      })
+      ->count();
+    $noAdminCount = max(0, $totalLembaga - $hasAdminCount);
+
     return view('backend.super_admin.lembaga.index', compact(
       'lembagas',
       'jenjangList',
       'kecamatanList',
-      'sort'
+      'sort',
+      'perPage',
+      'statusAdmin',
+      'totalLembaga',
+      'hasAdminCount',
+      'noAdminCount'
     ));
   }
 
   public function create()
   {
-    return view('backend.super_admin.lembaga.create');
+    $jenjangOptions = $this->getJenjangOptions();
+    return view('backend.super_admin.lembaga.create', compact('jenjangOptions'));
   }
 
   public function store(Request $request)
@@ -109,14 +159,20 @@ class LembagaController extends Controller
   public function show(Lembaga $lembaga)
   {
     $this->authorizeSuperAdmin($lembaga);
-    $lembaga->load(['users', 'perizinans.jenisPerizinan']);
+    $lembaga->load([
+      'users',
+      'perizinans' => function ($q) {
+        $q->latest()->with('jenisPerizinan');
+      },
+    ]);
     return view('backend.super_admin.lembaga.show', compact('lembaga'));
   }
 
   public function edit(Lembaga $lembaga)
   {
     $this->authorizeSuperAdmin($lembaga);
-    return view('backend.super_admin.lembaga.edit', compact('lembaga'));
+    $jenjangOptions = $this->getJenjangOptions($lembaga->jenjang);
+    return view('backend.super_admin.lembaga.edit', compact('lembaga', 'jenjangOptions'));
   }
 
   public function update(Request $request, Lembaga $lembaga)
@@ -157,7 +213,7 @@ class LembagaController extends Controller
   {
     $this->authorizeSuperAdmin($lembaga);
 
-    if ($lembaga->users()->exists() || $lembaga->perizinans()->exists()) {
+    if ($lembaga->users()->exists() || $lembaga->perizinans()->withTrashed()->exists()) {
       return back()->with('error', 'Lembaga tidak dapat dihapus karena memiliki data terkait (user/pengajuan).');
     }
 
@@ -172,40 +228,70 @@ class LembagaController extends Controller
 
   public function bulkDestroy(Request $request)
   {
-      $request->validate([
-          'ids' => 'required|array',
-          'ids.*' => 'exists:lembagas,id'
-      ]);
+    $request->validate([
+      'ids' => 'required|array|min:1',
+      'ids.*' => 'integer|exists:lembagas,id',
+    ]);
 
-      $dinasId = Auth::user()->dinas_id;
-      $lembagas = Lembaga::whereIn('id', $request->ids)
-                         ->where('dinas_id', $dinasId)
-                         ->get();
+    $dinasId = Auth::user()->dinas_id;
+    $lembagas = Lembaga::whereIn('id', $request->ids)
+      ->where('dinas_id', $dinasId)
+      ->withCount([
+        'users',
+        'perizinans as total_perizinans_count' => function ($q) {
+          $q->withTrashed();
+        },
+      ])
+      ->get();
 
-      $deleted = 0;
-      $failed = 0;
+    $deleted = 0;
+    $failed = 0;
 
-      foreach ($lembagas as $lembaga) {
-          if ($lembaga->users()->exists() || $lembaga->perizinans()->exists()) {
-              $failed++;
-              continue;
-          }
-
-          if ($lembaga->logo) {
-              Storage::disk('public')->delete($lembaga->logo);
-          }
-
-          $lembaga->delete();
-          $deleted++;
+    foreach ($lembagas as $lembaga) {
+      if ($lembaga->users_count > 0 || $lembaga->total_perizinans_count > 0) {
+        $failed++;
+        continue;
       }
 
-      $message = "$deleted lembaga berhasil dihapus.";
-      if ($failed > 0) {
-          $message .= " $failed lembaga gagal dihapus karena memiliki data terkait (user/pengajuan).";
-          return back()->with('warning', $message);
+      if ($lembaga->logo) {
+        Storage::disk('public')->delete($lembaga->logo);
       }
 
-      return back()->with('success', $message);
+      $lembaga->delete();
+      $deleted++;
+    }
+
+    if ($deleted === 0 && $failed > 0) {
+      return back()->with('warning', "$failed lembaga tidak dapat dihapus karena memiliki data terkait (user/pengajuan).");
+    }
+
+    $message = "$deleted lembaga berhasil dihapus.";
+    if ($failed > 0) {
+      $message .= " $failed lembaga gagal dihapus karena memiliki data terkait (user/pengajuan).";
+      return back()->with('warning', $message);
+    }
+
+    return back()->with('success', $message);
+  }
+
+  private function getJenjangOptions(?string $currentJenjang = null): array
+  {
+    $options = Jenjang::where('is_active', true)
+      ->orderBy('nama')
+      ->pluck('nama')
+      ->filter()
+      ->values()
+      ->all();
+
+    if (empty($options)) {
+      $options = self::FALLBACK_JENJANG;
+    }
+
+    if ($currentJenjang && !in_array($currentJenjang, $options, true)) {
+      $options[] = $currentJenjang;
+    }
+
+    return $options;
   }
 
   private function authorizeSuperAdmin(Lembaga $lembaga)
