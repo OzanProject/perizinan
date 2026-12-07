@@ -61,6 +61,7 @@ class DashboardController extends Controller
     $pengajuanTerbaru = (clone $basePerizinanQuery)
       ->with(['lembaga', 'jenisPerizinan'])
       ->latest()
+      ->latest('id')
       ->limit(5)
       ->get();
 
@@ -87,26 +88,78 @@ class DashboardController extends Controller
 
   private function adminLembagaDashboard($user)
   {
+    $lembaga = $user->lembaga;
+    if ($lembaga) {
+      $lembaga->loadMissing('dinas');
+    }
+
+    $lembagaId = $user->lembaga_id;
+    $maxActive = 3;
+
+    $statusCounts = Perizinan::where('lembaga_id', $lembagaId)
+      ->selectRaw('status, COUNT(*) as total')
+      ->groupBy('status')
+      ->pluck('total', 'status');
+
+    $total = (int) $statusCounts->sum();
+    $draft = (int) $statusCounts->get(PerizinanStatus::DRAFT->value, 0);
+    $diajukan = (int) $statusCounts->get(PerizinanStatus::DIAJUKAN->value, 0);
+    $perbaikan = (int) $statusCounts->get(PerizinanStatus::PERBAIKAN->value, 0);
+    $disetujuiOnly = (int) $statusCounts->get(PerizinanStatus::DISETUJUI->value, 0);
+    $siapDiambil = (int) $statusCounts->get(PerizinanStatus::SIAP_DIAMBIL->value, 0);
+    $selesai = (int) $statusCounts->get(PerizinanStatus::SELESAI->value, 0);
+    $ditolak = (int) $statusCounts->get(PerizinanStatus::DITOLAK->value, 0);
+    $active = max(0, $total - $selesai - $ditolak);
+
     $stats = [
-      'total_pengajuan' => Perizinan::where('lembaga_id', $user->lembaga_id)->count(),
-      'sedang_proses' => Perizinan::where('lembaga_id', $user->lembaga_id)
-        ->whereIn('status', [
-          PerizinanStatus::DIAJUKAN->value,
-          PerizinanStatus::PERBAIKAN->value
-        ])->count(),
-      'disetujui' => Perizinan::where('lembaga_id', $user->lembaga_id)
-        ->whereIn('status', [
-          PerizinanStatus::DISETUJUI->value,
-          PerizinanStatus::SIAP_DIAMBIL->value,
-          PerizinanStatus::SELESAI->value
-        ])->count(),
+      'total_pengajuan' => $total,
+      'draft' => $draft,
+      'sedang_proses' => $diajukan + $perbaikan + $disetujuiOnly,
+      'perbaikan' => $perbaikan,
+      'siap_diambil' => $siapDiambil,
+      'disetujui' => $disetujuiOnly + $siapDiambil + $selesai,
+      'selesai' => $selesai,
+      'ditolak' => $ditolak,
+      'active' => $active,
+      'max_active' => $maxActive,
+      'remaining_slots' => max(0, $maxActive - $active),
     ];
 
-    $perizinan = Perizinan::where('lembaga_id', $user->lembaga_id)
-      ->with(['jenisPerizinan', 'dokumens', 'discussions'])
+    $recentPerizinans = Perizinan::where('lembaga_id', $lembagaId)
+      ->with(['jenisPerizinan'])
+      ->withCount([
+        'dokumens as revision_dokumens_count' => function ($q) {
+          $q->where('verification_status', 'revision');
+        },
+      ])
       ->latest()
-      ->first();
+      ->latest('id')
+      ->limit(5)
+      ->get();
 
-    return view('backend.admin_lembaga.dashboard', compact('perizinan', 'stats'));
+    $perizinan = $recentPerizinans->first();
+
+    $profileCompleteness = 0;
+    if ($lembaga) {
+      $trackedFields = [
+        'nama_lembaga', 'npsn', 'kecamatan', 'alamat', 'logo',
+        'telepon', 'email', 'sk_pendirian', 'sk_izin_operasional', 'visi',
+      ];
+      $filled = 0;
+      foreach ($trackedFields as $field) {
+        if (!empty($lembaga->{$field})) {
+          $filled++;
+        }
+      }
+      $profileCompleteness = (int) round(($filled / count($trackedFields)) * 100);
+    }
+
+    return view('backend.admin_lembaga.dashboard', compact(
+      'lembaga',
+      'perizinan',
+      'recentPerizinans',
+      'stats',
+      'profileCompleteness'
+    ));
   }
 }

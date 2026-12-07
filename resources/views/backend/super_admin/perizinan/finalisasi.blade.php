@@ -194,6 +194,8 @@
                                 @php
                                     $fieldName = $field['name'];
                                     $fieldLabel = $field['label'];
+                                    $fieldType = $field['type'] ?? 'text';
+                                    $fieldHelp = trim((string) ($field['help_text'] ?? ''));
                                     $currentValue = $perizinan->perizinan_data[$fieldName] ?? '';
                                     if(is_array($currentValue)) {
                                         $currentValue = implode(', ', $currentValue);
@@ -201,10 +203,15 @@
                                 @endphp
                                 <div class="form-group mb-2">
                                     <label class="font-weight-bold small text-dark mb-1">{{ $fieldLabel }}</label>
-                                    @if(($field['type'] ?? 'text') == 'textarea')
+                                    @if($fieldType == 'textarea')
                                         <textarea name="perizinan_data[{{ $fieldName }}]" class="form-control form-control-sm border" rows="2" {{ $isImmutable ? 'readonly' : '' }}>{{ old('perizinan_data.' . $fieldName, $currentValue) }}</textarea>
                                     @else
-                                        <input type="text" name="perizinan_data[{{ $fieldName }}]" class="form-control form-control-sm border" value="{{ old('perizinan_data.' . $fieldName, $currentValue) }}" placeholder="Isi {{ strtolower($fieldLabel) }}..." {{ $isImmutable ? 'readonly' : '' }}>
+                                        <input type="{{ in_array($fieldType, ['text', 'number', 'date'], true) ? $fieldType : 'text' }}" name="perizinan_data[{{ $fieldName }}]" class="form-control form-control-sm border" value="{{ old('perizinan_data.' . $fieldName, $currentValue) }}" placeholder="Isi {{ strtolower($fieldLabel) }}..." {{ $isImmutable ? 'readonly' : '' }}>
+                                    @endif
+                                    @if($fieldHelp !== '')
+                                        <small class="form-text text-muted" style="font-size: 11px;">
+                                            <i class="fas fa-info-circle text-info mr-1"></i> {{ $fieldHelp }}
+                                        </small>
                                     @endif
                                 </div>
                             @endforeach

@@ -182,12 +182,18 @@
                       <h5 class="card-title font-weight-bold text-dark mb-0"><i class="fas fa-list-alt mr-2 text-success"></i> Data Informasi Tambahan (Formulir)</h5>
                     </div>
                     <div class="card-body p-4 bg-light">
+                      @php
+                        $formLabelMap = collect($perizinan->jenisPerizinan?->form_config ?? [])
+                          ->mapWithKeys(fn($f) => [($f['name'] ?? '') => ($f['label'] ?? '')])
+                          ->filter()
+                          ->all();
+                      @endphp
                       <div class="row">
                         @foreach($perizinan->perizinan_data as $key => $val)
                           <div class="col-sm-6 mb-3">
-                            <label class="text-muted small text-uppercase font-weight-bold mb-1">{{ ucwords(str_replace('_', ' ', $key)) }}</label>
+                            <label class="text-muted small text-uppercase font-weight-bold mb-1">{{ $formLabelMap[$key] ?? ucwords(str_replace('_', ' ', $key)) }}</label>
                             <div class="p-2 bg-white border rounded shadow-sm font-weight-bold text-dark">
-                              {{ is_array($val) ? json_encode($val) : ($val ?: '-') }}
+                              {{ is_array($val) ? json_encode($val) : (($val !== null && $val !== '') ? $val : '-') }}
                             </div>
                           </div>
                         @endforeach
