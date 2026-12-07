@@ -26,64 +26,104 @@ class DashboardController extends Controller
 
   private function superAdminDashboard($user)
   {
+    $dinas = $user->dinas;
+    $isSuperAdmin = $user->hasRole('super_admin');
+
     $baseLembagaQuery = Lembaga::where('dinas_id', $user->dinas_id);
     $basePerizinanQuery = Perizinan::where('dinas_id', $user->dinas_id);
 
-    // Filter berdasarkan role bidang
+    $roleLabel = 'Super Admin Dinas';
     if ($user->hasRole('bidang_dikmas')) {
+      $roleLabel = 'Seksi DIKMAS';
       $baseLembagaQuery->whereIn('jenjang', ['PKBM', 'LKP']);
       $basePerizinanQuery->whereHas('lembaga', function ($q) {
         $q->whereIn('jenjang', ['PKBM', 'LKP']);
       });
     } elseif ($user->hasRole('bidang_paud')) {
+      $roleLabel = 'Seksi PAUD';
       $baseLembagaQuery->whereIn('jenjang', ['KB', 'TK', 'PAUD', 'SPS', 'TPA']);
       $basePerizinanQuery->whereHas('lembaga', function ($q) {
         $q->whereIn('jenjang', ['KB', 'TK', 'PAUD', 'SPS', 'TPA']);
       });
     }
 
+    // 1 query GROUP BY untuk seluruh status perizinan
+    $statusCounts = (clone $basePerizinanQuery)
+      ->selectRaw('status, COUNT(*) as total')
+      ->groupBy('status')
+      ->pluck('total', 'status');
+
+    $diajukanCount = (int) $statusCounts->get(PerizinanStatus::DIAJUKAN->value, 0);
+    $perbaikanCount = (int) $statusCounts->get(PerizinanStatus::PERBAIKAN->value, 0);
+    $antrianCetakCount = (int) $statusCounts->get(PerizinanStatus::DISETUJUI->value, 0);
+    $siapDiambilCount = (int) $statusCounts->get(PerizinanStatus::SIAP_DIAMBIL->value, 0);
+    $selesaiCount = (int) $statusCounts->get(PerizinanStatus::SELESAI->value, 0);
+    $ditolakCount = (int) $statusCounts->get(PerizinanStatus::DITOLAK->value, 0);
+    $draftCount = (int) $statusCounts->get(PerizinanStatus::DRAFT->value, 0);
+
+    $totalLembaga = (clone $baseLembagaQuery)->count();
+    $lembagaTanpaAdmin = $isSuperAdmin
+      ? (clone $baseLembagaQuery)->whereDoesntHave('users', function ($q) {
+          $q->role('admin_lembaga');
+        })->count()
+      : 0;
+
     $stats = [
-      'total_lembaga' => (clone $baseLembagaQuery)->count(),
-      'pending' => (clone $basePerizinanQuery)
-        ->where('status', PerizinanStatus::DIAJUKAN->value)
-        ->count(),
-      'disetujui' => (clone $basePerizinanQuery)
-        ->whereIn('status', [
-          PerizinanStatus::DISETUJUI->value,
-          PerizinanStatus::SIAP_DIAMBIL->value,
-          PerizinanStatus::SELESAI->value
-        ])->count(),
-      'perbaikan' => (clone $basePerizinanQuery)
-        ->where('status', PerizinanStatus::PERBAIKAN->value)
-        ->count(),
+      'total_lembaga' => $totalLembaga,
+      'lembaga_tanpa_admin' => $lembagaTanpaAdmin,
+      'total_pengajuan' => (int) $statusCounts->sum(),
+      'draft' => $draftCount,
+      'pending' => $diajukanCount,
+      'perbaikan' => $perbaikanCount,
+      'antrian_cetak' => $antrianCetakCount,
+      'siap_diambil' => $siapDiambilCount,
+      'selesai' => $selesaiCount,
+      'ditolak' => $ditolakCount,
+      'disetujui' => $antrianCetakCount + $siapDiambilCount + $selesaiCount,
     ];
 
     $pengajuanTerbaru = (clone $basePerizinanQuery)
       ->with(['lembaga', 'jenisPerizinan'])
       ->latest()
       ->latest('id')
-      ->limit(5)
+      ->limit(6)
       ->get();
 
-    // Chart Data: 6 Bulan Terakhir
+    // Chart Data: 6 Bulan Terakhir (1 query + startOfMonth agar bebas bug tgl 29-31)
+    $startOfSixMonths = now()->startOfMonth()->subMonths(5);
+    $monthlyRows = (clone $basePerizinanQuery)
+      ->where('created_at', '>=', $startOfSixMonths)
+      ->get(['created_at'])
+      ->groupBy(static fn ($row) => $row->created_at?->format('Y-m'))
+      ->map->count();
+
     $chartData = [
       'labels' => [],
-      'data' => []
+      'data' => [],
     ];
 
     for ($i = 5; $i >= 0; $i--) {
-      $date = now()->subMonths($i);
-      $monthName = $date->translatedFormat('F');
-      $count = (clone $basePerizinanQuery)
-        ->whereMonth('created_at', $date->month)
-        ->whereYear('created_at', $date->year)
-        ->count();
-
-      $chartData['labels'][] = $monthName;
-      $chartData['data'][] = $count;
+      $monthDate = now()->startOfMonth()->subMonths($i);
+      $monthKey = $monthDate->format('Y-m');
+      $chartData['labels'][] = $monthDate->translatedFormat('M Y');
+      $chartData['data'][] = (int) ($monthlyRows->get($monthKey, 0));
     }
 
-    return view('backend.super_admin.dashboard', compact('stats', 'pengajuanTerbaru', 'chartData'));
+    $statusChart = [
+      'labels' => ['Menunggu Verifikasi', 'Perbaikan', 'Antrian SK', 'Siap Diambil', 'Selesai', 'Ditolak'],
+      'data' => [$diajukanCount, $perbaikanCount, $antrianCetakCount, $siapDiambilCount, $selesaiCount, $ditolakCount],
+      'colors' => ['#f59e0b', '#ef4444', '#3b82f6', '#06b6d4', '#22c55e', '#6b7280'],
+    ];
+
+    return view('backend.super_admin.dashboard', compact(
+      'dinas',
+      'roleLabel',
+      'isSuperAdmin',
+      'stats',
+      'pengajuanTerbaru',
+      'chartData',
+      'statusChart'
+    ));
   }
 
   private function adminLembagaDashboard($user)
