@@ -4,7 +4,7 @@
 <head>
   <meta charset="utf-8" />
   <meta content="width=device-width, initial-scale=1.0" name="viewport" />
-  <title>@yield('title', $setting->hero_title ?? $dinas->app_name ?? 'Portal Perizinan') |
+  <title>@yield('title', strip_tags($setting->hero_title ?? $dinas->app_name ?? 'Portal Perizinan')) |
     {{ $dinas->footer_text ?? $dinas->nama ?? 'Official Portal' }}
   </title>
 

@@ -113,8 +113,11 @@
         <h4 class="text-white font-black text-xs uppercase tracking-widest mb-8">Lokasi Kami</h4>
         <div
           class="rounded-3xl overflow-hidden grayscale opacity-70 hover:grayscale-0 hover:opacity-100 transition-all duration-500 border border-slate-800 h-48 lg:h-full min-h-[200px] shadow-2xl bg-slate-800">
-          @if($setting->google_maps_embed)
-            {!! $setting->google_maps_embed !!}
+          @php
+            $safeMapsEmbed = \App\Models\LandingPageSetting::sanitizeGoogleMapsEmbed($setting->google_maps_embed ?? null);
+          @endphp
+          @if($safeMapsEmbed)
+            {!! $safeMapsEmbed !!}
           @else
             <div class="w-full h-full flex flex-col items-center justify-center gap-4 bg-slate-800 p-8 text-center">
               <span class="material-symbols-outlined text-5xl text-slate-700">map</span>

@@ -1,8 +1,14 @@
 @extends('layouts.public')
 
-@section('title', $setting->hero_title)
-@section('meta_description', $setting->meta_description)
-@section('meta_keywords', $setting->meta_keywords)
+@if(!empty($setting->hero_title))
+    @section('title', strip_tags($setting->hero_title))
+@endif
+@if(!empty($setting->meta_description))
+    @section('meta_description', $setting->meta_description)
+@endif
+@if(!empty($setting->meta_keywords))
+    @section('meta_keywords', $setting->meta_keywords)
+@endif
 
 @section('content')
     <!-- Hero Section -->
@@ -16,7 +22,7 @@
                 </div>
                 <h1 class="text-slate-900 dark:text-slate-100 text-3xl md:text-5xl lg:text-7xl font-black leading-[1.1] tracking-tighter"
                     data-aos="fade-up" data-aos-delay="200">
-                    {!! $setting->hero_title !!}
+                    {!! \App\Models\LandingPageSetting::sanitizeHeroTitle($setting->hero_title) !!}
                 </h1>
                 <p class="text-slate-600 dark:text-slate-400 text-base md:text-lg lg:text-xl leading-relaxed max-w-2xl"
                     data-aos="fade-up" data-aos-delay="300">
@@ -141,11 +147,11 @@
 
                     <h4
                         class="text-xl font-black text-slate-900 dark:text-white mb-4 group-hover:text-primary transition-colors">
-                        {{ $license['title'] }}
+                        {{ $license['title'] ?? '' }}
                     </h4>
 
                     <p class="text-slate-500 dark:text-slate-400 text-sm leading-relaxed mb-8 line-clamp-3">
-                        {{ $license['description'] }}
+                        {{ $license['description'] ?? '' }}
                     </p>
 
                     <a href="{{ route('perizinan.jenis') }}"
@@ -338,19 +344,18 @@
                     data-aos="fade-up" data-aos-delay="{{ 100 * ($index + 1) }}">
                     <div class="p-6 flex items-center justify-between cursor-pointer"
                         onclick="this.parentElement.classList.toggle('active')">
-                        <h5 class="font-bold text-slate-900 dark:text-white pr-4">{{ $item['question'] }}</h5>
+                        <h5 class="font-bold text-slate-900 dark:text-white pr-4">{{ $item['question'] ?? '' }}</h5>
                         <span
                             class="material-symbols-outlined text-slate-400 expand-icon transition-transform">expand_more</span>
                     </div>
                     <div
                         class="faq-answer px-6 text-slate-600 dark:text-slate-400 leading-relaxed border-t border-slate-100 dark:border-slate-700">
                         <div class="py-4">
-                            {{ $item['answer'] }}
+                            {{ $item['answer'] ?? '' }}
                         </div>
                     </div>
                 </div>
             @endforeach
-        </div>
         </div>
     </section>
 @endsection
