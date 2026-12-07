@@ -113,6 +113,9 @@
             <button type="button" class="btn btn-info btn-sm shadow-sm font-weight-bold" onclick="document.getElementById('template_word').click()">
               <i class="fas fa-file-word mr-1"></i> DOCX
             </button>
+            <button type="button" class="btn btn-outline-info btn-sm shadow-sm ml-1" data-toggle="modal" data-target="#docxGuideModal" title="Panduan variabel template DOCX">
+              <i class="fas fa-question-circle"></i>
+            </button>
             @if($jenisPerizinan->template_word_path)
               <span class="badge badge-success ml-1" title="{{ basename($jenisPerizinan->template_word_path) }}">Aktif</span>
             @endif
@@ -335,6 +338,74 @@
         </div>
         <div class="modal-body p-4 bg-secondary overflow-auto text-center" style="height: 80vh;">
           <iframe id="live-preview-iframe" style="border: none; background: #fff; box-shadow: 0 10px 30px rgba(0,0,0,0.4); transform-origin: top center; display: block; margin: 0 auto;"></iframe>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Panduan Variabel Template DOCX -->
+  <div class="modal fade" id="docxGuideModal" tabindex="-1" role="dialog" aria-hidden="true">
+    <div class="modal-dialog modal-lg" role="document">
+      <div class="modal-content border-0 shadow-lg">
+        <div class="modal-header bg-info text-white py-3">
+          <h5 class="modal-title font-weight-bold">
+            <i class="fas fa-file-word mr-2"></i> Panduan Upload Template Word (.docx)
+          </h5>
+          <button type="button" class="close text-white" data-dismiss="modal" aria-label="Close">
+            <span aria-hidden="true">&times;</span>
+          </button>
+        </div>
+        <div class="modal-body p-4">
+          <div class="alert alert-info small mb-3">
+            <strong>Cara Kerja:</strong> Template <code>.docx</code> menggunakan sintaks <code>${NAMA_VARIABEL}</code> (berbeda dengan editor HTML web yang memakai <code>[...]</code>).
+            Saat template <code>.docx</code> diupload dan aktif, fitur <strong>Export Word</strong> (dan cetak berbasis DOCX) akan mengisi otomatis seluruh variabel di bawah ini, termasuk gambar QR Code.
+          </div>
+
+          <h6 class="font-weight-bold text-dark mb-2">Variabel Utama &amp; Dinas</h6>
+          <div class="row small mb-3">
+            <div class="col-md-6">
+              <ul class="list-unstyled mb-0">
+                <li class="mb-1"><code>${NOMOR_SURAT}</code> &mdash; Nomor SK / Surat</li>
+                <li class="mb-1"><code>${JENIS_IZIN}</code> &mdash; Nama Jenis Perizinan</li>
+                <li class="mb-1"><code>${NAMA_LEMBAGA}</code> &mdash; Nama Lembaga</li>
+                <li class="mb-1"><code>${NPSN}</code> &mdash; NPSN Lembaga</li>
+                <li class="mb-1"><code>${ALAMAT_LEMBAGA}</code> &mdash; Alamat Lembaga</li>
+                <li class="mb-1"><code>${TANGGAL_TERBIT}</code> &mdash; Tanggal Terbit SK</li>
+                <li class="mb-1"><code>${MASA_BERLAKU}</code> &mdash; Masa Berlaku Izin</li>
+              </ul>
+            </div>
+            <div class="col-md-6">
+              <ul class="list-unstyled mb-0">
+                <li class="mb-1"><code>${KOTA_DINAS}</code> &mdash; Kabupaten/Kota Dinas</li>
+                <li class="mb-1"><code>${PROVINSI_DINAS}</code> &mdash; Provinsi Dinas</li>
+                <li class="mb-1"><code>${ALAMAT_DINAS}</code> &mdash; Alamat Lengkap Dinas</li>
+                <li class="mb-1"><code>${PIMPINAN_NAMA}</code> &mdash; Nama Kepala Dinas</li>
+                <li class="mb-1"><code>${PIMPINAN_JABATAN}</code> &mdash; Jabatan Pimpinan</li>
+                <li class="mb-1"><code>${PIMPINAN_PANGKAT}</code> &mdash; Pangkat/Golongan</li>
+                <li class="mb-1"><code>${PIMPINAN_NIP}</code> &mdash; NIP Pimpinan</li>
+              </ul>
+            </div>
+          </div>
+
+          <h6 class="font-weight-bold text-dark mb-2">Variabel QR Code</h6>
+          <p class="small text-muted mb-3">
+            Letakkan <code>${QR_CODE}</code> di posisi tanda tangan/verifikasi pada dokumen Word. Sistem otomatis menggantinya dengan gambar QR PNG (termasuk di server tanpa Imagick lewat fallback GD).
+          </p>
+
+          @if($jenisPerizinan->form_config && count($jenisPerizinan->form_config) > 0)
+            <h6 class="font-weight-bold text-dark mb-2">Variabel Dinamis Khusus Izin Ini</h6>
+            <div class="d-flex flex-wrap" style="gap: 6px;">
+              @foreach($jenisPerizinan->form_config as $field)
+                <span class="badge badge-light border px-2 py-1 font-weight-normal">
+                  <code>${DATA:{{ strtoupper($field['name']) }}}</code>
+                  <span class="text-muted ml-1">({{ $field['label'] }})</span>
+                </span>
+              @endforeach
+            </div>
+          @endif
+        </div>
+        <div class="modal-footer bg-light py-2">
+          <button type="button" class="btn btn-secondary btn-sm" data-dismiss="modal">Tutup</button>
         </div>
       </div>
     </div>

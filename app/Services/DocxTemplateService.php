@@ -3,6 +3,8 @@
 namespace App\Services;
 
 use App\Models\Perizinan;
+use BaconQrCode\Common\ErrorCorrectionLevel;
+use BaconQrCode\Encoder\Encoder;
 use Illuminate\Support\Facades\Storage;
 use PhpOffice\PhpWord\TemplateProcessor;
 use SimpleSoftwareIO\QrCode\Facades\QrCode;
@@ -117,13 +119,69 @@ class DocxTemplateService
 
     private function createQrTempPng(Perizinan $perizinan): ?string
     {
-        try {
-            $qrUrl = route('perizinan.verify', $perizinan->qr_token);
-            $png = QrCode::format('png')->size(120)->margin(0)->generate($qrUrl);
-            $path = $this->makeTempFilePath('qr_', 'png');
-            file_put_contents($path, $png);
+        $qrUrl = route('perizinan.verify', $perizinan->qr_token);
+        $png = null;
 
-            return $path;
+        try {
+            $png = QrCode::format('png')->size(160)->margin(1)->generate($qrUrl);
+        } catch (\Throwable) {
+            $png = $this->renderQrPngWithGd($qrUrl);
+        }
+
+        if (!is_string($png) || $png === '') {
+            return null;
+        }
+
+        $path = $this->makeTempFilePath('qr_', 'png');
+        file_put_contents($path, $png);
+
+        return $path;
+    }
+
+    /**
+     * Render a monochrome QR PNG using ext-gd when Imagick is unavailable.
+     */
+    private function renderQrPngWithGd(string $content, int $targetSize = 160, int $marginModules = 1): ?string
+    {
+        if (!function_exists('imagecreatetruecolor') || !function_exists('imagepng')) {
+            return null;
+        }
+
+        try {
+            $matrix = Encoder::encode($content, ErrorCorrectionLevel::M(), 'UTF-8')->getMatrix();
+            $width = $matrix->getWidth();
+            $height = $matrix->getHeight();
+            $totalModules = max($width, $height) + ($marginModules * 2);
+            $scale = max(3, (int) floor($targetSize / max(1, $totalModules)));
+
+            $imgWidth = ($width + ($marginModules * 2)) * $scale;
+            $imgHeight = ($height + ($marginModules * 2)) * $scale;
+
+            $image = imagecreatetruecolor($imgWidth, $imgHeight);
+            if ($image === false) {
+                return null;
+            }
+
+            $white = imagecolorallocate($image, 255, 255, 255);
+            $black = imagecolorallocate($image, 0, 0, 0);
+            imagefilledrectangle($image, 0, 0, $imgWidth - 1, $imgHeight - 1, $white);
+
+            for ($y = 0; $y < $height; $y++) {
+                for ($x = 0; $x < $width; $x++) {
+                    if ($matrix->get($x, $y) === 1) {
+                        $px = ($x + $marginModules) * $scale;
+                        $py = ($y + $marginModules) * $scale;
+                        imagefilledrectangle($image, $px, $py, $px + $scale - 1, $py + $scale - 1, $black);
+                    }
+                }
+            }
+
+            ob_start();
+            imagepng($image);
+            $binary = ob_get_clean();
+            imagedestroy($image);
+
+            return is_string($binary) && $binary !== '' ? $binary : null;
         } catch (\Throwable) {
             return null;
         }

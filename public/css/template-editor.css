@@ -62,11 +62,15 @@
     padding: 2.6cm 3.0cm 2.5cm 3.0cm !important;
 }
 
-/* Spasi Paragraf Rapat (Remove Space After Paragraph) */
+/* Spasi Paragraf Proporsional (selaras dengan RenderHtmlAction) */
 .document-editor__editable p {
-    margin-top: 0 !important;
-    margin-bottom: 0 !important;
-    line-height: 1.15 !important;
+    margin-top: 0;
+    margin-bottom: 6px;
+    line-height: 1.16 !important;
+}
+
+.document-editor__editable p:last-child {
+    margin-bottom: 0;
 }
 
 .document-editor__editable h1,

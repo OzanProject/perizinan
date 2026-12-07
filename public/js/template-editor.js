@@ -46,7 +46,7 @@ const TemplateEditor = (function () {
             font_size_formats: '8pt 9pt 10pt 10.5pt 11pt 12pt 13pt 14pt 16pt 18pt 20pt 24pt',
             menubar: false,
 
-            content_style: "body { font-family: 'Times New Roman', serif; font-size: 10.5pt; line-height: 1.15; } p { margin: 0; } .var-badge { display: inline-block; padding: 1px 4px; font-weight: bold; color: #004085; background: #cce5ff; border: 1px solid #b8daff; border-radius: 3px; font-family: monospace; }",
+            content_style: "body { font-family: 'Times New Roman', serif; font-size: 10.5pt; line-height: 1.16; } p { margin: 0 0 6px 0; } p:last-child { margin-bottom: 0; } .var-badge { display: inline-block; padding: 1px 4px; font-weight: bold; color: #004085; background: #cce5ff; border: 1px solid #b8daff; border-radius: 3px; font-family: monospace; }",
 
             paste_as_text: false,
             paste_data_images: false,

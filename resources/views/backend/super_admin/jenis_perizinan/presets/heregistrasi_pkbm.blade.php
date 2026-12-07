@@ -26,7 +26,7 @@
     Yang bertanda tangan di bawah ini, Kepala Dinas Pendidikan Kabupaten [KOTA_DINAS], berdasarkan hasil verifikasi dan evaluasi kelembagaan, dengan ini menerangkan bahwa lembaga Pusat Kegiatan Belajar Masyarakat (PKBM) dengan data sebagai berikut:
 </p>
 
-<table style="width: 100%; border-collapse: collapse; margin-bottom: 15px; font-size: 11pt;">
+<table style="width: 88%; border-collapse: collapse; margin: 6px 0 15px 40px; font-size: 11pt;">
     <tbody>
         <tr>
             <td style="vertical-align: top; width: 38%; padding: 3px 0;">Nama Lembaga</td>

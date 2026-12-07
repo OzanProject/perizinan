@@ -140,22 +140,28 @@ class RenderHtmlAction
         $pimpinanNama = $perizinan->pimpinan_nama ?: ($perizinan->dinas->pimpinan_nama ?? '');
         $body = Perizinan::migrateFloatingQrToSignatureRow($body, $pimpinanNama);
         
-        // BANYAK TERJADI: User menekan Enter beberapa kali di editor TinyMCE,
-        // menghasilkan <p><br></p> atau <p>&nbsp;</p> yang menambah jarak kosong berlebih.
-        // Hapus paragraf kosong serta whitespace berlebih di akhir konten.
-        $body = preg_replace('/<p(?:\s[^>]*)?>(&nbsp;|\xc2\xa0|\s|<br\s*\/?>)*<\/p>/i', '', $body);
+        // Hapus paragraf kosong di awal/akhir agar tidak memicu halaman kosong,
+        // lalu padatkan paragraf kosong di tengah menjadi satu spacer rapi
+        // supaya spasi antar paragraf hasil ketikan Enter di editor tetap tampil presisi.
+        $emptyParagraphPattern = '/<p(?:\s[^>]*)?>(?:&nbsp;|\xc2\xa0|\s|<br\s*\/?>)*<\/p>/i';
+        $body = preg_replace('/^(?:' . substr($emptyParagraphPattern, 1, -2) . '\s*)+/i', '', $body);
+        $body = preg_replace('/(?:' . substr($emptyParagraphPattern, 1, -2) . '\s*)+$/i', '', $body);
+        $body = preg_replace('/(?:' . substr($emptyParagraphPattern, 1, -2) . '\s*)+/i', '<div class="print-spacer" style="height: 7px; line-height: 7px; font-size: 1px;">&nbsp;</div>', $body);
         $body = preg_replace('/(<br\s*\/?>|\s)+$/i', '', $body);
 
         $isLandscape = $orientation === 'landscape';
         $useBorder   = (bool) ($perizinan->jenisPerizinan->use_border ?? false);
 
-        // Pada F4 Landscape (lebar ~270mm), kolom label 30%-38% dan margin-left 60px (dirancang untuk Portrait)
-        // membuat ":" terlalu jauh ke tengah; rapikan menjadi 25% & indentasi 16px agar tabel proporsional.
+        // Beri indentasi tab (margin-left: 40px) otomatis pada tabel data key-value (`:`) yang masih menempel ke kiri
+        $body = $this->indentDataTables($body, $isLandscape);
+
+        // Pada F4 Landscape, jaga tabel data berindentasi tetap proporsional di tengah-kiri seperti dokumen Word aslinya,
+        // dengan kolom label seimbang (25%) dan lebar tabel 78%.
         if ($isLandscape) {
             $body = preg_replace('/\bwidth:\s*(?:30|32|33|35|38)%\s*;/i', 'width: 25%;', $body);
             $body = preg_replace('/\bwidth:\s*(?:56|62|65)%\s*;/i', 'width: 72%;', $body);
-            $body = preg_replace('/\bmargin:\s*0\s+0\s+15px\s+60px\s*;/i', 'margin: 4px 0 6px 16px;', $body);
-            $body = preg_replace('/\bwidth:\s*85%\s*;/i', 'width: 97%;', $body);
+            $body = preg_replace('/\bmargin:\s*0\s+0\s+15px\s+60px\s*;/i', 'margin: 6px auto 10px auto;', $body);
+            $body = preg_replace('/\bwidth:\s*85%\s*;/i', 'width: 78%;', $body);
         }
 
         // Padding: pakai preset jika ada; jika Bingkai aktif, pastikan masuk safe-area bingkai (min & max)
@@ -172,13 +178,13 @@ class RenderHtmlAction
 
         $pageCss = $this->buildPageCss($paperSize, $orientation, $forPdf);
 
-        // Tipografi F4/Folio yang seimbang & rapat (Remove Space After Paragraph)
+        // Tipografi F4/Folio yang nyaman dibaca dengan jarak baris seimbang
         if ($forPdf) {
             $fontSize   = $isLandscape ? '10.5pt' : '10.5pt';
-            $lineHeight = $isLandscape ? '1.15' : '1.16';
+            $lineHeight = $isLandscape ? '1.19' : '1.24';
         } else {
             $fontSize   = $isLandscape ? '10.8pt' : '10.8pt';
-            $lineHeight = $isLandscape ? '1.16' : '1.18';
+            $lineHeight = $isLandscape ? '1.21' : '1.26';
         }
 
         $watermarkHtml = $this->buildWatermarkHtml($perizinan, $paperSize, $isLandscape, $overlayPos);
@@ -204,17 +210,17 @@ class RenderHtmlAction
         bool $isLandscape = false,
         bool $useBorder = false
     ): string {
-        $pMarginBottom = '0';
-        $tableMarginBottom = $isLandscape ? '4px' : '4px';
-        $tdPadding = $isLandscape ? '1.5px 3px' : '1.5px 3px';
-        $hrMargin = $isLandscape ? '4px 0 8px 0' : '3px 0 6px 0';
+        $pMarginBottom = $isLandscape ? '8px' : '10px';
+        $tableMarginBottom = $isLandscape ? '8px' : '10px';
+        $tdPadding = $isLandscape ? '2.5px 3px' : '3px 3px';
+        $hrMargin = $isLandscape ? '4px 0 12px 0' : '4px 0 12px 0';
 
         // Posisikan QR di dalam area aman bingkai jika bingkai aktif (fallback ketika tidak ada kolom kosong di baris TTD)
         $qrLeft = $useBorder ? ($isLandscape ? '31mm' : '27mm') : '14mm';
         $qrBottom = $useBorder ? ($isLandscape ? '26mm' : '27mm') : '10mm';
 
         // Pada F4 Landscape (lebar 330mm, tinggi area isi ~171mm saat pakai bingkai), jaga proporsi
-        // kop surat, judul, tabel data, dan tanda tangan agar seimbang & mengisi bidang F4 dengan rapi.
+        // kop surat, judul, tabel data, spasi paragraf, dan tanda tangan agar seimbang & mengisi bidang F4 dengan rapi.
         $landscapeNormalizationCss = $isLandscape ? '
         .print-content hr {
             margin: ' . $hrMargin . ' !important;
@@ -225,7 +231,8 @@ class RenderHtmlAction
             background: transparent !important;
         }
         .print-content p {
-            margin: 0 !important;
+            margin-top: 0;
+            margin-bottom: ' . $pMarginBottom . ';
         }
         .print-content img {
             max-height: 60px;
@@ -259,23 +266,29 @@ class RenderHtmlAction
             font-size: ' . $fontSize . ' !important;
         }
         .print-content [style*="margin-bottom: 20px"],
-        .print-content [style*="margin-bottom:20px"],
+        .print-content [style*="margin-bottom:20px"] {
+            margin-bottom: 10px !important;
+        }
         .print-content [style*="margin-bottom: 15px"],
-        .print-content [style*="margin-bottom:15px"],
+        .print-content [style*="margin-bottom:15px"] {
+            margin-bottom: 9px !important;
+        }
         .print-content [style*="margin-bottom: 10px"],
         .print-content [style*="margin-bottom:10px"] {
-            margin-bottom: 6px !important;
+            margin-bottom: 7px !important;
         }
         .print-content table:last-of-type {
-            margin-top: 10px !important;
+            margin-top: 8px !important;
         }
         .print-content [style*="height: 70px"],
         .print-content [style*="height:70px"] {
-            height: 50px !important;
+            height: 64px !important;
         }
+        .print-content [style*="height: 68px"],
+        .print-content [style*="height:68px"],
         .print-content [style*="height: 55px"],
         .print-content [style*="height:55px"] {
-            height: 46px !important;
+            height: 64px !important;
         }' : '';
 
         return '<!DOCTYPE html>
@@ -323,7 +336,7 @@ class RenderHtmlAction
         figure.image img { display: inline-block !important; margin: 0 auto !important; max-width: 100%; height: auto; }
 
         p {
-            clear: both; margin-top: 0 !important; margin-bottom: ' . $pMarginBottom . ' !important;
+            clear: both; margin-top: 0; margin-bottom: ' . $pMarginBottom . ';
             padding: 0;
             text-align: justify; line-height: ' . $lineHeight . ' !important;
             orphans: 3; widows: 3;
@@ -351,10 +364,10 @@ class RenderHtmlAction
 
         table {
             border-collapse: collapse; width: 100%; max-width: 100% !important;
-            margin-top: 2px !important; margin-bottom: ' . $tableMarginBottom . ' !important; page-break-inside: avoid;
+            margin-top: 4px; margin-bottom: ' . $tableMarginBottom . '; page-break-inside: avoid;
         }
         tr { page-break-inside: avoid !important; page-break-after: auto; }
-        td, th { vertical-align: top; padding: ' . $tdPadding . ' !important; border: none; word-wrap: break-word; line-height: ' . $lineHeight . ' !important; }
+        td, th { vertical-align: top; padding: ' . $tdPadding . '; border: none; word-wrap: break-word; line-height: ' . $lineHeight . '; }
 
         .print-qr-inline {
             display: inline-block;
@@ -386,6 +399,10 @@ class RenderHtmlAction
         .signature-block * {
             page-break-inside: avoid !important;
             break-inside:      avoid !important;
+        }
+        .print-content [style*="height: 55px"],
+        .print-content [style*="height:55px"] {
+            height: 68px !important;
         }
 
         .print-qr-floating {
@@ -666,5 +683,100 @@ class RenderHtmlAction
         }
 
         return null;
+    }
+
+    /**
+     * Indent top-level key-value (`:`) tables by a clean tab (40px) when flush left.
+     */
+    private function indentDataTables(string $html, bool $isLandscape): string
+    {
+        if (!preg_match_all('/<\/?table\b[^>]*>/i', $html, $matches, PREG_OFFSET_CAPTURE)) {
+            return $html;
+        }
+
+        $depth = 0;
+        $openPos = null;
+        $openLen = 0;
+        $openTag = '';
+        $ranges = [];
+
+        foreach ($matches[0] as [$tagText, $offset]) {
+            if (stripos($tagText, '</table') === 0) {
+                if ($depth === 1 && $openPos !== null) {
+                    $ranges[] = [
+                        'openPos' => $openPos,
+                        'openLen' => $openLen,
+                        'openTag' => $openTag,
+                        'innerStart' => $openPos + $openLen,
+                        'innerEnd' => $offset,
+                    ];
+                }
+                $depth = max(0, $depth - 1);
+                if ($depth === 0) {
+                    $openPos = null;
+                }
+                continue;
+            }
+
+            if ($depth === 0) {
+                $openPos = $offset;
+                $openLen = strlen($tagText);
+                $openTag = $tagText;
+            }
+            $depth++;
+        }
+
+        if ($ranges === []) {
+            return $html;
+        }
+
+        $targetWidth = $isLandscape ? '88%' : '91%';
+        $result = $html;
+
+        for ($i = count($ranges) - 1; $i >= 0; $i--) {
+            $range = $ranges[$i];
+            $inner = substr($html, $range['innerStart'], $range['innerEnd'] - $range['innerStart']);
+
+            if (preg_match('/<table\b/i', $inner)) {
+                continue;
+            }
+            if (!preg_match('/<td\b[^>]*>\s*:\s*<\/td>/i', $inner)) {
+                continue;
+            }
+
+            $newOpenTag = $this->applyDataTableIndentStyle($range['openTag'], $targetWidth);
+            if ($newOpenTag !== $range['openTag']) {
+                $result = substr_replace($result, $newOpenTag, $range['openPos'], $range['openLen']);
+            }
+        }
+
+        return $result;
+    }
+
+    private function applyDataTableIndentStyle(string $openTag, string $targetWidth): string
+    {
+        if (preg_match('/\bborder\s*:\s*[1-9]/i', $openTag)) {
+            return $openTag;
+        }
+
+        if (preg_match('/style\s*=\s*(["\'])(.*?)\1/is', $openTag, $styleMatch)) {
+            $style = $styleMatch[2];
+            if (preg_match('/\bmargin-left\s*:/i', $style)
+                || preg_match('/\bmargin\s*:[^;]*\bauto\b/i', $style)
+                || preg_match('/\bmargin\s*:\s*\S+\s+\S+\s+\S+\s+[1-9]\d*(?:px|cm|mm|em|%)/i', $style)
+            ) {
+                return $openTag;
+            }
+
+            $updatedStyle = preg_replace('/\bwidth\s*:\s*100%\s*;?/i', 'width: ' . $targetWidth . ';', $style);
+            if ($updatedStyle === $style && !preg_match('/\bwidth\s*:/i', $style)) {
+                $updatedStyle = 'width: ' . $targetWidth . '; ' . $updatedStyle;
+            }
+            $updatedStyle = rtrim(trim($updatedStyle), ';') . '; margin-left: 40px;';
+
+            return str_replace($styleMatch[0], 'style=' . $styleMatch[1] . $updatedStyle . $styleMatch[1], $openTag);
+        }
+
+        return preg_replace('/^<table\b/i', '<table style="width: ' . $targetWidth . '; border-collapse: collapse; margin: 6px 0 10px 40px;"', $openTag);
     }
 }

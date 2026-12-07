@@ -212,6 +212,8 @@ class F4PrintPrecisionTest extends TestCase
         $this->assertStringContainsString('left: 31mm;', $fallbackHtml);
         $this->assertStringContainsString('bottom: 26mm;', $fallbackHtml);
         $this->assertStringNotContainsString('<p>&nbsp;</p>', $fallbackHtml);
+        $this->assertStringContainsString('class="print-spacer"', $fallbackHtml);
+        $this->assertStringContainsString('margin-bottom: 8px;', $fallbackHtml);
 
         // Verify F4 Landscape PDF with border fits cleanly on 1 single page for PKBM & PAUD
         foreach ([
@@ -345,6 +347,8 @@ class F4PrintPrecisionTest extends TestCase
         $presetViews = [
             'backend.super_admin.jenis_perizinan.presets.heregistrasi_paud',
             'backend.super_admin.jenis_perizinan.presets.heregistrasi_pkbm',
+            'backend.super_admin.jenis_perizinan.presets.daftar_ulang_lkp',
+            'backend.super_admin.jenis_perizinan.presets.pergantian_ketua_pkbm',
             'backend.super_admin.jenis_perizinan.presets.perubahan_layanan_paud',
         ];
 
@@ -394,5 +398,48 @@ class F4PrintPrecisionTest extends TestCase
         // Verify GeneratePdfAction streams a PDF response cleanly
         $response = app(GeneratePdfAction::class)->handle($perizinan);
         $this->assertEquals(200, $response->getStatusCode());
+    }
+
+    public function test_key_value_data_table_receives_tab_indent_automatically(): void
+    {
+        $legacyTemplate = <<<'HTML'
+<table style="width: 100%; border-collapse: collapse; margin-bottom: 2px;"><tbody><tr><td style="width:15%;">[LOGO_DINAS]</td><td style="width:85%;">KOP DINAS</td></tr></tbody></table>
+<p style="text-indent: 40px;">Paragraf pembuka dengan tab:</p>
+<table style="width: 100%; border-collapse: collapse; margin-bottom: 15px; font-size: 11pt;">
+    <tbody>
+        <tr><td style="width: 35%;">Nama Lembaga</td><td style="width: 3%;">:</td><td>[NAMA_LEMBAGA]</td></tr>
+        <tr><td>NPSN</td><td>:</td><td>[NPSN]</td></tr>
+    </tbody>
+</table>
+<table style="width: 100%; border-collapse: collapse; border: 1px solid black;"><tbody><tr><td>Kotak</td><td>:</td><td>Tetap penuh</td></tr></tbody></table>
+HTML;
+
+        $jp = JenisPerizinan::create([
+            'dinas_id' => $this->dinas->id,
+            'nama' => 'Legacy Flush Table',
+            'kode' => 'LEGACY',
+            'paper_size' => 'F4',
+            'orientation' => 'portrait',
+            'masa_berlaku_nilai' => 2,
+            'masa_berlaku_unit' => 'Tahun',
+            'template_html' => $legacyTemplate,
+            'is_active' => true,
+        ]);
+
+        $perizinan = Perizinan::create([
+            'dinas_id' => $this->dinas->id,
+            'lembaga_id' => $this->lembaga->id,
+            'jenis_perizinan_id' => $jp->id,
+            'status' => PerizinanStatus::DISETUJUI->value,
+            'nomor_surat' => '009/421.9/DISDIK/2026',
+            'tanggal_terbit' => now(),
+            'approved_at' => now(),
+        ]);
+
+        $html = app(RenderHtmlAction::class)->handle($perizinan, 'F4', 'portrait', false);
+        $this->assertStringContainsString('width: 91%; border-collapse: collapse; margin-bottom: 15px; font-size: 11pt; margin-left: 40px;', $html);
+        $this->assertStringContainsString('line-height: 1.26;', $html);
+        // Kop surat & bordered box stay untouched at width: 100%
+        $this->assertStringContainsString('width: 100%; border-collapse: collapse; border: 1px solid black;', $html);
     }
 }

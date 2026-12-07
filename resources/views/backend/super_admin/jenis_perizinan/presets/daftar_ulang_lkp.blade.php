@@ -26,7 +26,7 @@
     Yang bertanda tangan di bawah ini, Kepala Dinas Pendidikan Kabupaten [KOTA_DINAS], berdasarkan hasil verifikasi dan evaluasi kelembagaan, dengan ini menerangkan bahwa Lembaga Kursus dan Pelatihan (LKP) dengan data sebagai berikut:
 </p>
 
-<table style="width: 100%; border-collapse: collapse; margin-bottom: 15px; font-size: 11pt;">
+<table style="width: 91%; border-collapse: collapse; margin: 6px 0 15px 40px; font-size: 11pt;">
     <tbody>
         <tr>
             <td style="vertical-align: top; width: 35%; padding: 3px 0;">Nama Lembaga</td>
@@ -88,7 +88,7 @@
                 [KOTA_DINAS], [TANGGAL_TERBIT]<br>
                 Kepala Dinas Pendidikan<br>
                 Kabupaten [KOTA_DINAS],<br>
-                <div style="height: 55px;"></div>
+                <div style="height: 68px;"></div>
                 <strong><u>[PIMPINAN_NAMA]</u></strong><br>
                 Pangkat: [PIMPINAN_PANGKAT]<br>
                 NIP. [PIMPINAN_NIP]

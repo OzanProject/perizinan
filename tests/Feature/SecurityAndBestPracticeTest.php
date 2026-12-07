@@ -252,6 +252,7 @@ class SecurityAndBestPracticeTest extends TestCase
         $section->addText('Ketua: ${DATA:KETUA}');
         $section->addText('Pimpinan: ${PIMPINAN_NAMA}');
         $section->addText('Masa: ${MASA_BERLAKU}');
+        $section->addText('${QR_CODE}');
 
         $docxPath = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'test_template_' . uniqid() . '.docx';
         IOFactory::createWriter($phpWord, 'Word2007')->save($docxPath);
@@ -280,6 +281,7 @@ class SecurityAndBestPracticeTest extends TestCase
             'status' => PerizinanStatus::DISETUJUI->value,
             'nomor_surat' => '010/421.9/DISDIK/2026',
             'tanggal_terbit' => now(),
+            'qr_token' => 'qr-test-token-docx-001',
             'perizinan_data' => ['ketua' => 'Siti Aminah'],
         ]);
 
@@ -292,6 +294,14 @@ class SecurityAndBestPracticeTest extends TestCase
         $zip = new \ZipArchive();
         $this->assertTrue($zip->open($outPath) === true);
         $xml = $zip->getFromName('word/document.xml');
+        $mediaPngBytes = null;
+        for ($i = 0; $i < $zip->numFiles; $i++) {
+            $name = $zip->getNameIndex($i);
+            if (is_string($name) && str_starts_with($name, 'word/media/') && str_ends_with($name, '.png')) {
+                $mediaPngBytes = $zip->getFromIndex($i);
+                break;
+            }
+        }
         $zip->close();
         @unlink($outPath);
         foreach ($result['tempFiles'] as $tf) {
@@ -302,6 +312,9 @@ class SecurityAndBestPracticeTest extends TestCase
         $this->assertStringContainsString('Siti Aminah', $xml);
         $this->assertStringContainsString('Dr. Pimpinan', $xml);
         $this->assertStringContainsString('2 Tahun', $xml);
+        $this->assertStringNotContainsString('${QR_CODE}', $xml);
+        $this->assertNotNull($mediaPngBytes, 'QR Code PNG should be embedded under word/media/ even without Imagick.');
+        $this->assertStringStartsWith("\x89PNG", $mediaPngBytes);
     }
 
     public function test_restore_db_rejects_non_sql_files(): void

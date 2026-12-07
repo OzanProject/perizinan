@@ -71,6 +71,8 @@ class JenisPerizinanTemplateTest extends TestCase
         $response->assertOk();
         $response->assertSee('Preview Cetak');
         $response->assertSee('Kembali ke Daftar');
+        $response->assertSee('Panduan Upload Template Word (.docx)');
+        $response->assertSee('${QR_CODE}', false);
         $response->assertSee('paper-f4-landscape has-border', false);
         // Watermark sits behind editor text (z-index: 0)
         $response->assertSee('z-index: 0;', false);
