@@ -35,37 +35,52 @@
       </div>
 
       <div class="card-body">
+        <!-- Quick Status Summary Chips -->
+        <div class="d-flex flex-wrap mb-3" style="gap: 8px;">
+          <a href="{{ route('super_admin.perizinan.index') }}"
+            class="btn btn-sm {{ !request('status') ? 'btn-primary' : 'btn-outline-secondary' }} rounded-pill font-weight-bold">
+            Semua <span class="badge badge-light ml-1">{{ $statusCounts->sum() }}</span>
+          </a>
+          @foreach(\App\Enums\PerizinanStatus::cases() as $chipStatus)
+            @php $chipCount = $statusCounts->get($chipStatus->value, 0); @endphp
+            @if($chipCount > 0 || request('status') === $chipStatus->value)
+              <a href="{{ route('super_admin.perizinan.index', array_merge(request()->except('page'), ['status' => $chipStatus->value])) }}"
+                class="btn btn-sm {{ request('status') === $chipStatus->value ? 'btn-' . $chipStatus->color() : 'btn-outline-' . $chipStatus->color() }} rounded-pill font-weight-bold">
+                {{ $chipStatus->label() }} <span class="badge badge-light ml-1">{{ $chipCount }}</span>
+              </a>
+            @endif
+          @endforeach
+        </div>
+
         <!-- Advanced Filter Form -->
-        <form method="GET" action="{{ route('super_admin.perizinan.index') }}" class="mb-4">
+        <form method="GET" action="{{ route('super_admin.perizinan.index') }}" class="mb-4 p-3 bg-light rounded border">
           <div class="row align-items-end">
-            <div class="col-lg-4 col-md-6 mb-3">
+            <div class="col-lg-3 col-md-6 mb-2 mb-lg-0">
               <label class="small font-weight-bold text-muted uppercase">Cari Data</label>
-              <div class="input-group">
+              <div class="input-group input-group-sm">
                 <div class="input-group-prepend">
-                  <span class="input-group-text bg-light border-right-0"><i class="fas fa-search"></i></span>
+                  <span class="input-group-text bg-white border-right-0"><i class="fas fa-search"></i></span>
                 </div>
                 <input type="text" name="search" value="{{ request('search') }}" class="form-control border-left-0"
-                  placeholder="Cari ID, Lembaga, atau NPSN...">
+                  placeholder="ID, No. Surat, Lembaga, NPSN...">
               </div>
             </div>
 
-            <div class="col-lg-3 col-md-6 mb-3">
-              <label class="small font-weight-bold text-muted uppercase">Rentang Tanggal</label>
-              <div class="input-group">
-                <input type="date" name="start_date" value="{{ request('start_date') }}"
-                  class="form-control form-control-sm pr-1" title="Mulai">
-                <div class="input-group-append input-group-prepend">
-                  <span class="input-group-text px-1 border-0 bg-transparent text-muted"><i
-                      class="fas fa-arrow-right"></i></span>
-                </div>
-                <input type="date" name="end_date" value="{{ request('end_date') }}"
-                  class="form-control form-control-sm pl-1" title="Selesai">
-              </div>
+            <div class="col-lg-2 col-md-6 mb-2 mb-lg-0">
+              <label class="small font-weight-bold text-muted uppercase">Jenis Izin</label>
+              <select name="jenis_perizinan_id" class="form-control form-control-sm custom-select shadow-none">
+                <option value="">Semua Jenis</option>
+                @foreach($jenisPerizinans ?? [] as $jpItem)
+                  <option value="{{ $jpItem->id }}" {{ (string) request('jenis_perizinan_id') === (string) $jpItem->id ? 'selected' : '' }}>
+                    {{ $jpItem->nama }}
+                  </option>
+                @endforeach
+              </select>
             </div>
 
-            <div class="col-lg-3 col-md-6 mb-3">
+            <div class="col-lg-2 col-md-6 mb-2 mb-lg-0">
               <label class="small font-weight-bold text-muted uppercase">Status</label>
-              <select name="status" class="form-control custom-select shadow-none">
+              <select name="status" class="form-control form-control-sm custom-select shadow-none">
                 <option value="">Semua Status</option>
                 @foreach(\App\Enums\PerizinanStatus::cases() as $status)
                   <option value="{{ $status->value }}" {{ request('status') == $status->value ? 'selected' : '' }}>
@@ -75,10 +90,39 @@
               </select>
             </div>
 
-            <div class="col-lg-2 col-md-6 mb-3">
-              <button type="submit" class="btn btn-primary btn-block font-weight-bold shadow-sm">
-                <i class="fas fa-search mr-1"></i> Telusuri
-              </button>
+            <div class="col-lg-3 col-md-6 mb-2 mb-lg-0">
+              <label class="small font-weight-bold text-muted uppercase">Rentang Tanggal</label>
+              <div class="input-group input-group-sm">
+                <input type="date" name="start_date" value="{{ request('start_date') }}"
+                  class="form-control pr-1" title="Mulai">
+                <div class="input-group-append input-group-prepend">
+                  <span class="input-group-text px-1 border-0 bg-transparent text-muted"><i
+                      class="fas fa-arrow-right"></i></span>
+                </div>
+                <input type="date" name="end_date" value="{{ request('end_date') }}"
+                  class="form-control pl-1" title="Selesai">
+              </div>
+            </div>
+
+            <div class="col-lg-2 col-md-12 mb-0">
+              <label class="small font-weight-bold text-muted uppercase">Urutkan</label>
+              <div class="d-flex" style="gap: 4px;">
+                <select name="sort" class="form-control form-control-sm custom-select shadow-none">
+                  <option value="terbaru" {{ ($sort ?? 'terbaru') === 'terbaru' ? 'selected' : '' }}>Terbaru</option>
+                  <option value="terlama" {{ ($sort ?? '') === 'terlama' ? 'selected' : '' }}>Terlama</option>
+                  <option value="lembaga_asc" {{ ($sort ?? '') === 'lembaga_asc' ? 'selected' : '' }}>Lembaga A-Z</option>
+                  <option value="lembaga_desc" {{ ($sort ?? '') === 'lembaga_desc' ? 'selected' : '' }}>Lembaga Z-A</option>
+                  <option value="nomor_asc" {{ ($sort ?? '') === 'nomor_asc' ? 'selected' : '' }}>No. Surat</option>
+                </select>
+                <button type="submit" class="btn btn-primary btn-sm font-weight-bold shadow-sm px-2" title="Terapkan">
+                  <i class="fas fa-search"></i>
+                </button>
+                @if(request()->anyFilled(['search', 'status', 'jenis_perizinan_id', 'start_date', 'end_date', 'sort']))
+                  <a href="{{ route('super_admin.perizinan.index') }}" class="btn btn-outline-secondary btn-sm px-2" title="Reset Filter">
+                    <i class="fas fa-undo"></i>
+                  </a>
+                @endif
+              </div>
             </div>
           </div>
         </form>
@@ -91,9 +135,10 @@
                 <th width="50" class="text-center py-3">No</th>
                 <th class="py-3">Lembaga</th>
                 <th class="py-3">Jenis Izin</th>
+                <th class="py-3 text-center">Tanggal</th>
                 <th class="py-3 text-center">Status</th>
                 <th class="py-3">Nomor Surat</th>
-                <th width="200" class="text-right py-3 pr-4">Aksi</th>
+                <th width="210" class="text-right py-3 pr-4">Aksi</th>
               </tr>
             </thead>
             <tbody>
@@ -102,12 +147,15 @@
                   <td class="text-center text-muted">{{ $perizinans->firstItem() + $index }}</td>
                   <td>
                     <div class="d-flex flex-column">
-                      <span class="font-weight-bold text-dark">{{ $p->lembaga->nama_lembaga }}</span>
-                      <small class="text-muted"><i class="fas fa-fingerprint mr-1"></i>NPSN: {{ $p->lembaga->npsn }}</small>
+                      <span class="font-weight-bold text-dark">{{ $p->lembaga?->nama_lembaga ?? 'Lembaga tidak ditemukan' }}</span>
+                      <small class="text-muted"><i class="fas fa-fingerprint mr-1"></i>NPSN: {{ $p->lembaga?->npsn ?? '-' }}</small>
                     </div>
                   </td>
                   <td>
-                    <span class="text-sm text-secondary">{{ $p->jenisPerizinan->nama }}</span>
+                    <span class="text-sm text-secondary">{{ $p->jenisPerizinan?->nama ?? '-' }}</span>
+                  </td>
+                  <td class="text-center text-muted small">
+                    {{ $p->created_at?->translatedFormat('d M Y') ?? '-' }}
                   </td>
                   <td class="text-center">
                     @php
@@ -138,9 +186,10 @@
                   <td class="text-right pr-4">
                     <div class="d-flex justify-content-end align-items-center">
                       @if($p->status == \App\Enums\PerizinanStatus::DIAJUKAN->value)
-                        <form action="{{ route('super_admin.perizinan.approve', $p) }}" method="POST" class="mr-1">
+                        <form action="{{ route('super_admin.perizinan.approve', $p) }}" method="POST" class="mr-1"
+                          onsubmit="return confirm('Setujui pengajuan izin untuk {{ addslashes($p->lembaga?->nama_lembaga ?? 'lembaga ini') }}?')">
                           @csrf
-                          <button class="btn btn-sm btn-outline-success rounded-pill px-3 shadow-sm" title="Setujui">
+                          <button type="submit" class="btn btn-sm btn-outline-success rounded-pill px-3 shadow-sm" title="Setujui">
                             <i class="fas fa-check mr-1"></i> Setujui
                           </button>
                         </form>
@@ -163,11 +212,11 @@
                 </tr>
               @empty
                 <tr>
-                  <td colspan="6" class="text-center py-5">
+                  <td colspan="7" class="text-center py-5">
                     <div class="d-flex flex-column align-items-center">
                       <i class="fas fa-inbox fa-3x text-muted mb-3"></i>
                       <p class="text-muted">Tidak ada data pengajuan yang ditemukan.</p>
-                      @if(request()->anyFilled(['search', 'status', 'start_date', 'end_date']))
+                      @if(request()->anyFilled(['search', 'status', 'jenis_perizinan_id', 'start_date', 'end_date', 'sort']))
                         <a href="{{ route('super_admin.perizinan.index') }}" class="btn btn-link btn-sm">Reset Filter</a>
                       @endif
                     </div>

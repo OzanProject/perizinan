@@ -2,8 +2,76 @@
 
 namespace App\Services;
 
+use App\Models\TemplatePreset;
+use PhpOffice\PhpWord\IOFactory;
+use PhpOffice\PhpWord\Writer\HTML as PhpWordHtmlWriter;
+
 class CertificateTemplateService
 {
+    /**
+     * Gabungkan preset custom asli milik Dinas (di urutan atas) dengan preset bawaan sistem.
+     */
+    public static function getPresetsForDinas(?int $dinasId): array
+    {
+        $custom = [];
+
+        if ($dinasId) {
+            $records = TemplatePreset::where('dinas_id', $dinasId)
+                ->latest()
+                ->get();
+
+            foreach ($records as $record) {
+                $custom['custom_' . $record->id] = [
+                    'id' => $record->id,
+                    'is_custom' => true,
+                    'name' => $record->name,
+                    'description' => $record->description ?: ('Preset asli Dinas (' . ($record->original_filename ?: 'Custom') . ')'),
+                    'paper_size' => strtoupper($record->paper_size ?: 'F4'),
+                    'orientation' => strtolower($record->orientation ?: 'portrait'),
+                    'use_border' => (bool) $record->use_border,
+                    'border_type' => $record->border_type ?: 'default',
+                    'has_docx' => !empty($record->template_word_path),
+                    'original_filename' => $record->original_filename,
+                    'html' => $record->template_html,
+                ];
+            }
+        }
+
+        return array_merge($custom, self::getPresets());
+    }
+
+    /**
+     * Ekstrak konten HTML bersih dari file contoh .docx milik Dinas.
+     */
+    public static function extractHtmlFromDocx(string $docxPath): string
+    {
+        $phpWord = IOFactory::load($docxPath);
+        $writer = new PhpWordHtmlWriter($phpWord);
+        $rawHtml = $writer->getContent();
+
+        $body = self::extractBodyHtml($rawHtml);
+
+        // Konversi sintaks Word ${VAR} / ${DATA:KEY} menjadi placeholder editor web [VAR] / [DATA:KEY]
+        $body = preg_replace('/\$\{([A-Z0-9_:]+)\}/', '[$1]', $body) ?? $body;
+
+        // Hapus komentar HTML dari generator PhpWord
+        $body = preg_replace('/<!--.*?-->/s', '', $body) ?? $body;
+
+        return trim($body);
+    }
+
+    /**
+     * Ambil bagian dalam <body> bila file merupakan dokumen HTML penuh.
+     */
+    public static function extractBodyHtml(string $rawHtml): string
+    {
+        if (preg_match('/<body\b[^>]*>(.*?)<\/body>/is', $rawHtml, $matches)) {
+            return trim($matches[1]);
+        }
+
+        return trim($rawHtml);
+    }
+
     public static function getPresets()
     {
         return [

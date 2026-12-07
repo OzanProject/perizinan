@@ -287,6 +287,24 @@ const TemplateEditor = (function () {
                 if (borderCb) borderCb.checked = !!preset.use_border;
                 syncBorderState(!!preset.use_border);
 
+                if (preset.border_type) {
+                    changeFrame(preset.border_type);
+                }
+
+                const presetWordInput = document.getElementById('preset-word-id-input');
+                const presetDocxNote = document.getElementById('preset-docx-applied-note');
+                const presetDocxText = document.getElementById('preset-docx-applied-text');
+                if (preset.is_custom && preset.has_docx && preset.id) {
+                    if (presetWordInput) presetWordInput.value = preset.id;
+                    if (presetDocxNote && presetDocxText) {
+                        presetDocxText.textContent = 'File .docx asli dari preset "' + preset.name + '" akan ikut diterapkan saat klik Simpan.';
+                        presetDocxNote.classList.remove('d-none');
+                    }
+                } else {
+                    if (presetWordInput) presetWordInput.value = '';
+                    if (presetDocxNote) presetDocxNote.classList.add('d-none');
+                }
+
                 if (typeof $ !== 'undefined') {
                     $('#presetModal').modal('hide');
                 }
@@ -454,10 +472,58 @@ const TemplateEditor = (function () {
         applyPreviewZoom(previewScale + delta);
     }
 
+    function toggleUploadPresetPanel() {
+        const panel = document.getElementById('upload-preset-panel');
+        if (!panel) return;
+        panel.classList.toggle('d-none');
+
+        if (!panel.classList.contains('d-none')) {
+            const curPaper = (document.getElementById('paper-size-input')?.value || 'F4').toUpperCase();
+            const curOrient = (document.getElementById('orientation-input')?.value || 'portrait').toLowerCase();
+            const curBorder = document.getElementById('use-border-input')?.value === '1';
+
+            const pPaper = document.getElementById('preset-paper-size');
+            const pOrient = document.getElementById('preset-orientation');
+            const pBorder = document.getElementById('preset-use-border');
+
+            if (pPaper) pPaper.value = curPaper;
+            if (pOrient) pOrient.value = curOrient;
+            if (pBorder) pBorder.checked = curBorder;
+        }
+    }
+
+    function onPresetSourceChange() {
+        const source = document.getElementById('preset-source-type')?.value || 'upload';
+        const wrapper = document.getElementById('preset-file-wrapper');
+        const fileInput = document.getElementById('preset-file-input');
+        if (wrapper) {
+            wrapper.style.display = source === 'upload' ? 'block' : 'none';
+        }
+        if (fileInput) {
+            if (source === 'upload') {
+                fileInput.setAttribute('required', 'required');
+            } else {
+                fileInput.removeAttribute('required');
+            }
+        }
+    }
+
+    function preparePresetForm() {
+        const source = document.getElementById('preset-source-type')?.value || 'upload';
+        const canvasInput = document.getElementById('preset-canvas-html');
+        if (canvasInput && source === 'canvas') {
+            canvasInput.value = getCurrentTemplateHtml();
+        }
+        return true;
+    }
+
     return {
         init: init,
         openPresetModal: openPresetModal,
         applyPreset: applyPreset,
+        toggleUploadPresetPanel: toggleUploadPresetPanel,
+        onPresetSourceChange: onPresetSourceChange,
+        preparePresetForm: preparePresetForm,
         openLivePreview: openLivePreview,
         zoomLivePreview: zoomLivePreview
     };

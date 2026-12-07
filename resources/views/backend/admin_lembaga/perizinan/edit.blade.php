@@ -259,8 +259,16 @@
                                                         <div class="flex-grow-1 min-w-0">
                                                             <span
                                                                 class="d-block font-weight-bold text-truncate small">{{ $dokumen->nama_file }}</span>
-                                                            <span class="text-success small font-weight-bold"><i
-                                                                    class="fas fa-check-circle mr-1"></i> Terunggah</span>
+                                                            @if(($dokumen->verification_status ?? 'pending') === 'revision')
+                                                                <span class="text-warning small font-weight-bold"><i
+                                                                        class="fas fa-exclamation-triangle mr-1"></i> Perlu Revisi{{ $dokumen->revision_note ? ': ' . $dokumen->revision_note : '' }}</span>
+                                                            @elseif(($dokumen->verification_status ?? 'pending') === 'approved')
+                                                                <span class="text-success small font-weight-bold"><i
+                                                                        class="fas fa-check-circle mr-1"></i> Terunggah (Sesuai)</span>
+                                                            @else
+                                                                <span class="text-success small font-weight-bold"><i
+                                                                        class="fas fa-check-circle mr-1"></i> Terunggah</span>
+                                                            @endif
                                                         </div>
                                                         <div class="ml-3">
                                                             <button

@@ -25,20 +25,51 @@
                 </div>
                 <div class="card-body">
                     <!-- Toolbar & Filter -->
-                    <div class="row mb-3">
-                        <div class="col-md-6 col-lg-4">
-                            <form action="{{ route('super_admin.lembaga.index') }}" method="GET">
-                                <div class="input-group">
-                                    <input type="text" name="search" value="{{ request('search') }}" class="form-control" placeholder="Cari nama atau NPSN...">
-                                    <div class="input-group-append">
-                                        <button class="btn btn-primary" type="submit">
-                                            <i class="fas fa-search"></i>
-                                        </button>
-                                    </div>
+                    <form action="{{ route('super_admin.lembaga.index') }}" method="GET" class="mb-3 p-3 bg-light rounded border">
+                        <div class="row align-items-end">
+                            <div class="col-md-4 mb-2 mb-md-0">
+                                <label class="small font-weight-bold text-muted text-uppercase">Cari Lembaga</label>
+                                <input type="text" name="search" value="{{ request('search') }}" class="form-control form-control-sm" placeholder="Nama, NPSN, Kecamatan, atau Alamat...">
+                            </div>
+                            <div class="col-md-2 mb-2 mb-md-0">
+                                <label class="small font-weight-bold text-muted text-uppercase">Jenjang</label>
+                                <select name="jenjang" class="form-control form-control-sm">
+                                    <option value="">Semua Jenjang</option>
+                                    @foreach($jenjangList ?? [] as $j)
+                                        <option value="{{ $j }}" {{ request('jenjang') === $j ? 'selected' : '' }}>{{ $j }}</option>
+                                    @endforeach
+                                </select>
+                            </div>
+                            <div class="col-md-3 mb-2 mb-md-0">
+                                <label class="small font-weight-bold text-muted text-uppercase">Kecamatan</label>
+                                <select name="kecamatan" class="form-control form-control-sm">
+                                    <option value="">Semua Kecamatan</option>
+                                    @foreach($kecamatanList ?? [] as $kec)
+                                        <option value="{{ $kec }}" {{ request('kecamatan') === $kec ? 'selected' : '' }}>{{ $kec }}</option>
+                                    @endforeach
+                                </select>
+                            </div>
+                            <div class="col-md-3">
+                                <label class="small font-weight-bold text-muted text-uppercase">Urutkan</label>
+                                <div class="d-flex" style="gap: 4px;">
+                                    <select name="sort" class="form-control form-control-sm">
+                                        <option value="terbaru" {{ ($sort ?? 'terbaru') === 'terbaru' ? 'selected' : '' }}>Terbaru</option>
+                                        <option value="terlama" {{ ($sort ?? '') === 'terlama' ? 'selected' : '' }}>Terlama</option>
+                                        <option value="az" {{ ($sort ?? '') === 'az' ? 'selected' : '' }}>Nama A-Z</option>
+                                        <option value="za" {{ ($sort ?? '') === 'za' ? 'selected' : '' }}>Nama Z-A</option>
+                                    </select>
+                                    <button class="btn btn-primary btn-sm px-2" type="submit" title="Filter">
+                                        <i class="fas fa-search"></i>
+                                    </button>
+                                    @if(request()->anyFilled(['search', 'jenjang', 'kecamatan', 'sort']))
+                                        <a href="{{ route('super_admin.lembaga.index') }}" class="btn btn-outline-secondary btn-sm px-2" title="Reset Filter">
+                                            <i class="fas fa-undo"></i>
+                                        </a>
+                                    @endif
                                 </div>
-                            </form>
+                            </div>
                         </div>
-                    </div>
+                    </form>
 
                     <!-- Table wrapped in bulk delete form -->
                     <form id="bulk-delete-form" action="{{ route('super_admin.lembaga.bulk_destroy') }}" method="POST">

@@ -86,7 +86,11 @@ class ReportController extends Controller
       ->where('created_at', '>=', now()->subMonths(6)->startOfMonth());
     $trendQuery = $this->applyRoleFilterPerizinan($trendQuery);
 
-    $trendData = $trendQuery->select(DB::raw("DATE_FORMAT(created_at, '%Y-%m') as month"), DB::raw('count(*) as total'))
+    $monthExpr = DB::getDriverName() === 'sqlite'
+      ? "strftime('%Y-%m', created_at)"
+      : "DATE_FORMAT(created_at, '%Y-%m')";
+
+    $trendData = $trendQuery->select(DB::raw("{$monthExpr} as month"), DB::raw('count(*) as total'))
       ->groupBy('month')
       ->get()
       ->pluck('total', 'month');
@@ -127,7 +131,8 @@ class ReportController extends Controller
       }
     ])
       ->orderBy('total_pengajuan', 'desc')
-      ->paginate(10);
+      ->paginate(10)
+      ->withQueryString();
 
     $listLembagaQuery = Lembaga::where('dinas_id', $dinasId)->orderBy('nama_lembaga');
     $listLembagaQuery = $this->applyRoleFilterLembaga($listLembagaQuery);
@@ -137,7 +142,8 @@ class ReportController extends Controller
     $perizinans = (clone $baseQuery)
       ->with(['lembaga', 'jenisPerizinan'])
       ->latest()
-      ->paginate(15, ['*'], 'p_page');
+      ->paginate(15, ['*'], 'p_page')
+      ->withQueryString();
 
     return view('backend.super_admin.report.index', compact('stats', 'monthlyTrend', 'lembagaStats', 'listLembaga', 'perizinans'));
   }

@@ -142,7 +142,12 @@
             <input type="hidden" name="use_watermark" id="use-watermark-input" value="{{ $selectedUseWatermark ? '1' : '0' }}">
             <input type="hidden" name="paper_size" id="paper-size-input" value="{{ $selectedPaper }}">
             <input type="hidden" name="orientation" id="orientation-input" value="{{ $selectedOrient }}">
+            <input type="hidden" name="preset_word_id" id="preset-word-id-input" value="">
             <input type="file" name="template_word" id="template_word" style="display: none;" accept=".docx">
+
+            <div id="preset-docx-applied-note" class="mx-3 mb-2 px-3 py-2 bg-info text-white rounded shadow-sm d-none small font-weight-bold">
+              <i class="fas fa-file-word mr-1"></i> <span id="preset-docx-applied-text"></span>
+            </div>
 
             @if($jenisPerizinan->template_word_path)
               <div class="mx-3 mb-2 px-3 py-2 bg-white rounded shadow-sm d-flex align-items-center justify-content-between small">
@@ -267,32 +272,115 @@
     </div>
   </div>
 
-  <!-- Modal Pilih Preset -->
+  <!-- Modal Pilih Preset & Upload Contoh Asli Dinas -->
   <div class="modal fade" id="presetModal" tabindex="-1" role="dialog" aria-hidden="true">
     <div class="modal-dialog modal-xl" role="document">
       <div class="modal-content border-0 shadow-lg">
-        <div class="modal-header bg-light border-0 py-3">
-          <h5 class="modal-title font-weight-bold"><i class="fas fa-magic text-warning mr-2"></i> Pilih Tata Letak
-            Otomatis (Preset)</h5>
-          <button type="button" class="close" data-dismiss="modal" aria-label="Close">
-            <span aria-hidden="true">&times;</span>
-          </button>
+        <div class="modal-header bg-white border-bottom py-3 d-flex align-items-center justify-content-between">
+          <h5 class="modal-title font-weight-bold mb-0"><i class="fas fa-magic text-warning mr-2"></i> Pilih Tata Letak Otomatis (Preset)</h5>
+          <div class="d-flex align-items-center" style="gap: 8px;">
+            <button type="button" class="btn btn-success btn-sm font-weight-bold shadow-sm" onclick="TemplateEditor.toggleUploadPresetPanel()">
+              <i class="fas fa-plus-circle mr-1"></i> Upload Contoh Asli Dinas
+            </button>
+            <button type="button" class="close ml-2" data-dismiss="modal" aria-label="Close">
+              <span aria-hidden="true">&times;</span>
+            </button>
+          </div>
         </div>
         <div class="modal-body p-4 bg-light">
-          <div class="row">
-            @if(isset($presets) && is_array($presets))
-              @foreach($presets as $key => $preset)
+          <!-- Form Upload Contoh Asli Dinas / Simpan Kanvas Jadi Preset -->
+          <div id="upload-preset-panel" class="card border-success shadow-sm mb-4 d-none">
+            <div class="card-header bg-success text-white py-2 d-flex justify-content-between align-items-center">
+              <span class="font-weight-bold small"><i class="fas fa-university mr-1"></i> Tambah Preset Contoh Asli Dinas</span>
+              <button type="button" class="close text-white" onclick="TemplateEditor.toggleUploadPresetPanel()"><span>&times;</span></button>
+            </div>
+            <form action="{{ route('super_admin.jenis_perizinan.presets.store', $jenisPerizinan) }}" method="POST" enctype="multipart/form-data" onsubmit="return TemplateEditor.preparePresetForm()">
+              @csrf
+              <input type="hidden" name="canvas_html" id="preset-canvas-html">
+              <div class="card-body">
+                <div class="row">
+                  <div class="col-md-4 form-group">
+                    <label class="small font-weight-bold text-muted text-uppercase">Sumber Layout <span class="text-danger">*</span></label>
+                    <select name="source_type" id="preset-source-type" class="form-control form-control-sm" onchange="TemplateEditor.onPresetSourceChange()">
+                      <option value="upload" selected>Upload File Asli Dinas (.docx / .html)</option>
+                      <option value="canvas">Simpan Desain Kanvas Editor Saat Ini</option>
+                    </select>
+                  </div>
+                  <div class="col-md-4 form-group">
+                    <label class="small font-weight-bold text-muted text-uppercase">Nama Preset <span class="text-danger">*</span></label>
+                    <input type="text" name="name" class="form-control form-control-sm" required placeholder="Cth: Format Asli Her-Registrasi PAUD Garut">
+                  </div>
+                  <div class="col-md-4 form-group">
+                    <label class="small font-weight-bold text-muted text-uppercase">Keterangan Singkat</label>
+                    <input type="text" name="description" class="form-control form-control-sm" placeholder="Opsional (cth: Resmi Disdik F4 Landscape)">
+                  </div>
+                </div>
+
+                <div class="row align-items-end">
+                  <div class="col-md-5 form-group mb-md-0" id="preset-file-wrapper">
+                    <label class="small font-weight-bold text-muted text-uppercase">File Contoh Asli (.docx / .html) <span class="text-danger">*</span></label>
+                    <input type="file" name="preset_file" id="preset-file-input" class="form-control-file border rounded p-1 bg-light" accept=".docx,.html,.htm" required>
+                    <small class="text-muted d-block mt-1">File <code>.docx</code> otomatis diekstrak ke editor dan disimpan untuk Export Word.</small>
+                  </div>
+                  <div class="col-md-2 form-group mb-md-0">
+                    <label class="small font-weight-bold text-muted text-uppercase">Ukuran Kertas</label>
+                    <select name="paper_size" id="preset-paper-size" class="form-control form-control-sm">
+                      <option value="F4" selected>F4 / Folio</option>
+                      <option value="A4">A4</option>
+                    </select>
+                  </div>
+                  <div class="col-md-2 form-group mb-md-0">
+                    <label class="small font-weight-bold text-muted text-uppercase">Orientasi</label>
+                    <select name="orientation" id="preset-orientation" class="form-control form-control-sm">
+                      <option value="portrait">Portrait</option>
+                      <option value="landscape">Landscape</option>
+                    </select>
+                  </div>
+                  <div class="col-md-3 form-group mb-md-0">
+                    <div class="custom-control custom-checkbox mb-2">
+                      <input type="checkbox" class="custom-control-input" id="preset-use-border" name="use_border" value="1">
+                      <label class="custom-control-label small font-weight-bold text-dark" for="preset-use-border">Pakai Bingkai</label>
+                    </div>
+                    <select name="border_type" class="form-control form-control-sm">
+                      <option value="default">Bingkai Utama</option>
+                      <option value="paud">Bingkai PAUD</option>
+                      <option value="lkp">Bingkai LKP/PKBM</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+              <div class="card-footer bg-white text-right py-2">
+                <button type="submit" class="btn btn-success btn-sm font-weight-bold px-4 shadow-sm">
+                  <i class="fas fa-save mr-1"></i> Simpan ke Preset Dinas
+                </button>
+              </div>
+            </form>
+          </div>
+
+          @php
+            $customPresets = collect($presets ?? [])->filter(fn($p) => !empty($p['is_custom']));
+            $systemPresets = collect($presets ?? [])->filter(fn($p) => empty($p['is_custom']));
+          @endphp
+
+          @if($customPresets->isNotEmpty())
+            <h6 class="font-weight-bold text-success text-uppercase small mb-3">
+              <i class="fas fa-star mr-1"></i> Preset Asli Milik Dinas ({{ $customPresets->count() }})
+            </h6>
+            <div class="row mb-3">
+              @foreach($customPresets as $key => $preset)
                 <div class="col-md-4 mb-4">
-                  <div class="card h-100 border-0 shadow-sm transition-all cursor-pointer btn-apply-preset" data-preset-key="{{ $key }}" onclick="TemplateEditor.applyPreset('{{ $key }}')"
-                    style="cursor: pointer;">
-                    <div class="card-body p-0">
-                      <div class="bg-white p-3 border-bottom overflow-hidden d-flex justify-content-center align-items-center"
-                        style="height: 160px; background-color: #f8f9fa !important;">
-                        <i
-                          class="fas {{ ($preset['orientation'] ?? 'portrait') == 'landscape' ? 'fa-file-invoice' : 'fa-file-alt' }} fa-4x text-{{ ($preset['use_border'] ?? false) ? 'warning' : 'primary' }} opacity-50"></i>
+                  <div class="card h-100 border border-success shadow-sm">
+                    <div class="card-body p-0 cursor-pointer btn-apply-preset" data-preset-key="{{ $key }}" onclick="TemplateEditor.applyPreset('{{ $key }}')" style="cursor: pointer;">
+                      <div class="bg-white p-3 border-bottom overflow-hidden d-flex flex-column justify-content-center align-items-center position-relative"
+                        style="height: 150px; background-color: #f4fbf6 !important;">
+                        <span class="badge badge-success position-absolute" style="top: 10px; left: 10px;">Asli Dinas</span>
+                        @if(!empty($preset['has_docx']))
+                          <span class="badge badge-info position-absolute" style="top: 10px; right: 10px;"><i class="fas fa-file-word mr-1"></i> DOCX Asli</span>
+                        @endif
+                        <i class="fas {{ ($preset['orientation'] ?? 'portrait') == 'landscape' ? 'fa-file-invoice' : 'fa-file-alt' }} fa-4x text-success opacity-75"></i>
                       </div>
                       <div class="p-3">
-                        <h6 class="font-weight-bold text-dark mb-1">{{ $preset['name'] ?? 'Template' }}</h6>
+                        <h6 class="font-weight-bold text-dark mb-1">{{ $preset['name'] ?? 'Preset Dinas' }}</h6>
                         <p class="text-muted small mb-0">{{ $preset['description'] ?? '' }}</p>
                         <div class="mt-2">
                           <span class="badge badge-light border">{{ $preset['paper_size'] ?? 'F4' }}</span>
@@ -303,13 +391,56 @@
                         </div>
                       </div>
                     </div>
-                    <div class="card-footer bg-primary text-white border-0 text-center py-2">
-                      <span class="font-weight-bold small">Gunakan Layout Ini</span>
+                    <div class="card-footer bg-white border-top d-flex justify-content-between align-items-center py-2 px-3">
+                      <button type="button" class="btn btn-success btn-sm font-weight-bold flex-grow-1 mr-2" onclick="TemplateEditor.applyPreset('{{ $key }}')">
+                        <i class="fas fa-check mr-1"></i> Gunakan Layout Ini
+                      </button>
+                      <form action="{{ route('super_admin.jenis_perizinan.presets.destroy', [$jenisPerizinan, $preset['id']]) }}" method="POST"
+                        onsubmit="return confirm('Hapus preset asli dinas ini dari galeri?')">
+                        @csrf @method('DELETE')
+                        <button type="submit" class="btn btn-outline-danger btn-sm" title="Hapus Preset">
+                          <i class="fas fa-trash"></i>
+                        </button>
+                      </form>
                     </div>
                   </div>
                 </div>
               @endforeach
-            @endif
+            </div>
+            <hr class="my-3">
+          @endif
+
+          <h6 class="font-weight-bold text-muted text-uppercase small mb-3">
+            <i class="fas fa-layer-group mr-1"></i> Preset Bawaan Sistem
+          </h6>
+          <div class="row">
+            @foreach($systemPresets as $key => $preset)
+              <div class="col-md-4 mb-4">
+                <div class="card h-100 border-0 shadow-sm transition-all cursor-pointer btn-apply-preset" data-preset-key="{{ $key }}" onclick="TemplateEditor.applyPreset('{{ $key }}')"
+                  style="cursor: pointer;">
+                  <div class="card-body p-0">
+                    <div class="bg-white p-3 border-bottom overflow-hidden d-flex justify-content-center align-items-center"
+                      style="height: 150px; background-color: #f8f9fa !important;">
+                      <i class="fas {{ ($preset['orientation'] ?? 'portrait') == 'landscape' ? 'fa-file-invoice' : 'fa-file-alt' }} fa-4x text-{{ ($preset['use_border'] ?? false) ? 'warning' : 'primary' }} opacity-50"></i>
+                    </div>
+                    <div class="p-3">
+                      <h6 class="font-weight-bold text-dark mb-1">{{ $preset['name'] ?? 'Template' }}</h6>
+                      <p class="text-muted small mb-0">{{ $preset['description'] ?? '' }}</p>
+                      <div class="mt-2">
+                        <span class="badge badge-light border">{{ $preset['paper_size'] ?? 'F4' }}</span>
+                        <span class="badge badge-light border">{{ ucfirst($preset['orientation'] ?? 'Portrait') }}</span>
+                        @if($preset['use_border'] ?? false)
+                          <span class="badge badge-warning text-dark"><i class="fas fa-border-style"></i> Ada Bingkai</span>
+                        @endif
+                      </div>
+                    </div>
+                  </div>
+                  <div class="card-footer bg-primary text-white border-0 text-center py-2">
+                    <span class="font-weight-bold small">Gunakan Layout Ini</span>
+                  </div>
+                </div>
+              </div>
+            @endforeach
           </div>
         </div>
       </div>

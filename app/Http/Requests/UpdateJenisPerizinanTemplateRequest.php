@@ -20,6 +20,7 @@ class UpdateJenisPerizinanTemplateRequest extends FormRequest
         return [
             'template_html' => ['required', 'string'],
             'template_word' => ['nullable', 'file', 'mimes:docx', 'max:5120'],
+            'preset_word_id' => ['nullable', 'integer'],
             'remove_template_word' => ['nullable', 'boolean'],
             'paper_size' => ['nullable', 'in:A4,F4,A3,LETTER,a4,f4,a3,letter'],
             'orientation' => ['nullable', 'in:portrait,landscape'],

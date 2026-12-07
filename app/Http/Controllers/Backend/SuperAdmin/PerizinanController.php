@@ -3,15 +3,22 @@
 namespace App\Http\Controllers\Backend\SuperAdmin;
 
 use App\Http\Controllers\Controller;
+use App\Models\Dokumen;
 use App\Models\Perizinan;
+use App\Models\JenisPerizinan;
+use App\Models\Lembaga;
+use App\Models\SyaratPerizinan;
+use App\Models\User;
 use App\Enums\PerizinanStatus;
 use App\Services\PerizinanWorkflowService;
 use App\Services\NomorSuratService;
 use App\Models\CetakPreset;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Arr;
 use Illuminate\View\View;
 use Illuminate\Http\RedirectResponse;
@@ -28,28 +35,32 @@ class PerizinanController extends Controller
   public function index(Request $request): View
   {
     $user = Auth::user();
-    $query = Perizinan::where('dinas_id', $user->dinas_id)
-      ->with(['lembaga', 'jenisPerizinan']);
+    $baseScope = $this->scopePerizinanByActor(Perizinan::query(), $user);
 
-    if ($user->hasRole('bidang_dikmas')) {
-        $query->whereHas('lembaga', function($q) {
-            $q->whereIn('jenjang', ['PKBM', 'LKP']);
-        });
-    } elseif ($user->hasRole('bidang_paud')) {
-        $query->whereHas('lembaga', function($q) {
-            $q->whereIn('jenjang', ['KB', 'TK', 'PAUD', 'SPS', 'TPA']);
-        });
-    }
+    $statusCounts = (clone $baseScope)
+      ->select('status', DB::raw('COUNT(*) as total'))
+      ->groupBy('status')
+      ->pluck('total', 'status');
 
-    // Pencarian Dinamis (ID, Nama Lembaga, NPSN)
+    $query = (clone $baseScope)->with(['lembaga', 'jenisPerizinan']);
+
+    // Pencarian Dinamis (ID, Nomor Surat, Nama Lembaga, NPSN, Jenis Izin)
     if ($request->filled('search')) {
-      $search = $request->search;
+      $search = trim((string) $request->search);
       $query->where(function ($q) use ($search) {
         $q->whereHas('lembaga', function ($ql) use ($search) {
           $ql->where('nama_lembaga', 'like', "%{$search}%")
             ->orWhere('npsn', 'like', "%{$search}%");
-        })->orWhere('id', 'like', "%{$search}%");
+        })->orWhereHas('jenisPerizinan', function ($qj) use ($search) {
+          $qj->where('nama', 'like', "%{$search}%");
+        })->orWhere('nomor_surat', 'like', "%{$search}%")
+          ->orWhere('id', 'like', "%{$search}%");
       });
+    }
+
+    // Filter Jenis Izin
+    if ($request->filled('jenis_perizinan_id')) {
+      $query->where('jenis_perizinan_id', $request->integer('jenis_perizinan_id'));
     }
 
     // Filter Rentang Tanggal
@@ -65,15 +76,63 @@ class PerizinanController extends Controller
       $query->where('status', $request->status);
     }
 
-    $perizinans = $query->latest()->paginate(15)->withQueryString();
+    // Pengurutan (Sorting)
+    $sort = $request->input('sort', 'terbaru');
+    match ($sort) {
+      'terlama' => $query->oldest(),
+      'lembaga_asc' => $query->orderBy(
+        Lembaga::select('nama_lembaga')->whereColumn('lembagas.id', 'perizinans.lembaga_id')->limit(1),
+        'asc'
+      ),
+      'lembaga_desc' => $query->orderBy(
+        Lembaga::select('nama_lembaga')->whereColumn('lembagas.id', 'perizinans.lembaga_id')->limit(1),
+        'desc'
+      ),
+      'nomor_asc' => $query->orderByRaw("CASE WHEN nomor_surat IS NULL OR nomor_surat = '' THEN 1 ELSE 0 END, nomor_surat ASC"),
+      default => $query->latest(),
+    };
 
-    return view('backend.super_admin.perizinan.index', compact('perizinans'));
+    $perizinans = $query->paginate(15)->withQueryString();
+    $jenisPerizinans = JenisPerizinan::where('dinas_id', $user->dinas_id)
+      ->orderBy('nama')
+      ->get(['id', 'nama']);
+
+    return view('backend.super_admin.perizinan.index', compact(
+      'perizinans',
+      'jenisPerizinans',
+      'statusCounts',
+      'sort'
+    ));
+  }
+
+  private function scopePerizinanByActor(Builder $query, User $user): Builder
+  {
+    $query->where('dinas_id', $user->dinas_id);
+
+    if ($user->hasRole('bidang_dikmas')) {
+      $query->whereHas('lembaga', function ($q) {
+        $q->whereIn('jenjang', ['PKBM', 'LKP']);
+      });
+    } elseif ($user->hasRole('bidang_paud')) {
+      $query->whereHas('lembaga', function ($q) {
+        $q->whereIn('jenjang', ['KB', 'TK', 'PAUD', 'SPS', 'TPA']);
+      });
+    }
+
+    return $query;
   }
 
   public function show(Perizinan $perizinan): View
   {
     $this->authorize('view', $perizinan);
-    $perizinan->load(['lembaga', 'jenisPerizinan', 'discussions.user', 'dinas', 'dokumens']);
+    $perizinan->load([
+      'lembaga',
+      'jenisPerizinan.syarats',
+      'discussions.user',
+      'dinas',
+      'dokumens.syarat',
+      'dokumens.reviewer',
+    ]);
 
     return view('backend.super_admin.perizinan.show', compact('perizinan'));
   }
@@ -136,27 +195,163 @@ class PerizinanController extends Controller
 
   public function needRevision(Request $request, Perizinan $perizinan): RedirectResponse
   {
-    if ($perizinan->status !== PerizinanStatus::DIAJUKAN->value) {
-      return back()->with('warning', 'Pengajuan ini sudah diproses atau tidak dalam status Menunggu Verifikasi.');
+    if (!in_array($perizinan->status, [PerizinanStatus::DIAJUKAN->value, PerizinanStatus::PERBAIKAN->value], true)) {
+      return back()->with('warning', 'Pengajuan ini sudah diproses atau tidak dalam status Menunggu Verifikasi / Perbaikan.');
     }
 
     $this->authorize('verify', $perizinan);
 
     $validated = $request->validate([
-      'catatan' => 'required|string|max:1000' // Tambahkan limit karakter untuk keamanan
+      'catatan' => 'required|string|max:1000',
     ]);
 
     try {
       DB::beginTransaction();
 
-      $this->workflowService->transitionTo($perizinan, PerizinanStatus::PERBAIKAN, $validated['catatan']);
+      if ($perizinan->status === PerizinanStatus::PERBAIKAN->value) {
+        $perizinan->update(['catatan_verifikator' => $validated['catatan']]);
+      } else {
+        $this->workflowService->transitionTo($perizinan, PerizinanStatus::PERBAIKAN, $validated['catatan']);
+      }
 
       DB::commit();
-      return back()->with('success', 'Status berhasil diubah ke Perbaikan.');
+      return back()->with('success', 'Catatan perbaikan berhasil dikirim ke lembaga.');
     } catch (\Exception $e) {
       DB::rollBack();
       Log::error('Gagal memproses revisi: ' . $e->getMessage());
       return back()->with('error', 'Terjadi kesalahan sistem saat meminta revisi.');
+    }
+  }
+
+  public function reviewDokumen(Request $request, Perizinan $perizinan, Dokumen $dokumen): RedirectResponse
+  {
+    $this->authorize('verify', $perizinan);
+    abort_if($dokumen->perizinan_id !== $perizinan->id, 403, 'Dokumen tidak terkait dengan pengajuan ini.');
+
+    $validated = $request->validate([
+      'verification_status' => 'required|in:approved,revision,pending',
+      'revision_note' => 'required_if:verification_status,revision|nullable|string|max:1000',
+      'send_to_revision' => 'nullable|boolean',
+    ], [
+      'revision_note.required_if' => 'Catatan revisi wajib diisi saat menandai berkas perlu perbaikan.',
+    ]);
+
+    try {
+      DB::beginTransaction();
+
+      $note = $validated['verification_status'] === 'revision'
+        ? trim((string) ($validated['revision_note'] ?? ''))
+        : null;
+
+      $dokumen->update([
+        'verification_status' => $validated['verification_status'],
+        'revision_note' => $note,
+        'reviewed_by' => Auth::id(),
+        'reviewed_at' => now(),
+      ]);
+
+      $statusChanged = false;
+      if ($request->boolean('send_to_revision')
+        && $validated['verification_status'] === 'revision'
+        && $perizinan->status === PerizinanStatus::DIAJUKAN->value
+      ) {
+        $label = $dokumen->syarat?->nama_dokumen ?: $dokumen->nama_file;
+        $this->workflowService->transitionTo(
+          $perizinan,
+          PerizinanStatus::PERBAIKAN,
+          "Revisi Berkas ({$label}): {$note}"
+        );
+        $statusChanged = true;
+      }
+
+      DB::commit();
+
+      $msg = match ($validated['verification_status']) {
+        'approved' => 'Berkas ditandai Sesuai / Valid.',
+        'revision' => $statusChanged
+          ? 'Berkas ditandai Perlu Revisi & pengajuan dikembalikan ke status Perbaikan untuk lembaga.'
+          : 'Berkas ditandai Perlu Revisi dengan catatan.',
+        default => 'Status pemeriksaan berkas dikembalikan ke Belum Diperiksa.',
+      };
+
+      return back()->with('success', $msg);
+    } catch (\Exception $e) {
+      DB::rollBack();
+      Log::error('Gagal meninjau berkas perizinan: ' . $e->getMessage());
+      return back()->with('error', 'Terjadi kesalahan sistem saat memperbarui status berkas.');
+    }
+  }
+
+  public function uploadDokumen(Request $request, Perizinan $perizinan): RedirectResponse
+  {
+    $this->authorize('verify', $perizinan);
+
+    $validated = $request->validate([
+      'dokumen_id' => 'nullable|integer',
+      'syarat_perizinan_id' => 'nullable|integer',
+      'file' => 'required|file|mimes:pdf,jpg,jpeg,png|max:5120',
+      'revision_note' => 'nullable|string|max:1000',
+    ], [
+      'file.mimes' => 'Format file revisi harus PDF, JPG, JPEG, atau PNG.',
+      'file.max' => 'Ukuran file revisi maksimal 5 MB.',
+    ]);
+
+    try {
+      DB::beginTransaction();
+
+      $targetDokumen = null;
+      if (!empty($validated['dokumen_id'])) {
+        $targetDokumen = Dokumen::findOrFail($validated['dokumen_id']);
+        abort_if($targetDokumen->perizinan_id !== $perizinan->id, 403, 'Dokumen tidak terkait dengan pengajuan ini.');
+        $syaratId = $targetDokumen->syarat_perizinan_id;
+      } else {
+        $syaratId = $validated['syarat_perizinan_id'] ?? null;
+        if ($syaratId) {
+          $syarat = SyaratPerizinan::where('id', $syaratId)
+            ->where('jenis_perizinan_id', $perizinan->jenis_perizinan_id)
+            ->firstOrFail();
+          $syaratId = $syarat->id;
+          $targetDokumen = $perizinan->dokumens()->where('syarat_perizinan_id', $syaratId)->first();
+        }
+      }
+
+      $file = $request->file('file');
+      $newPath = $file->store('perizinan/' . $perizinan->id, 'public');
+      $note = trim((string) ($validated['revision_note'] ?? '')) ?: null;
+
+      if ($targetDokumen) {
+        if ($targetDokumen->path) {
+          Storage::disk('public')->delete($targetDokumen->path);
+        }
+        $targetDokumen->update([
+          'nama_file' => $file->getClientOriginalName(),
+          'path' => $newPath,
+          'verification_status' => 'approved',
+          'revision_note' => $note,
+          'reviewed_by' => Auth::id(),
+          'reviewed_at' => now(),
+        ]);
+      } else {
+        $perizinan->dokumens()->create([
+          'syarat_perizinan_id' => $syaratId,
+          'nama_file' => $file->getClientOriginalName(),
+          'path' => $newPath,
+          'verification_status' => 'approved',
+          'revision_note' => $note,
+          'reviewed_by' => Auth::id(),
+          'reviewed_at' => now(),
+        ]);
+      }
+
+      DB::commit();
+      return back()->with('success', 'File berkas revisi berhasil diunggah dan diperbarui.');
+    } catch (\Symfony\Component\HttpKernel\Exception\HttpExceptionInterface $e) {
+      DB::rollBack();
+      throw $e;
+    } catch (\Exception $e) {
+      DB::rollBack();
+      Log::error('Gagal mengunggah berkas revisi: ' . $e->getMessage());
+      return back()->with('error', 'Gagal mengunggah berkas revisi.');
     }
   }
 
@@ -207,7 +402,9 @@ class PerizinanController extends Controller
     $perizinan->load(['lembaga', 'jenisPerizinan', 'dinas']);
     $perizinan->replaceVariables();
 
-    $activePreset = CetakPreset::where('is_active', true)->first();
+    $activePreset = CetakPreset::where('dinas_id', $perizinan->dinas_id)
+      ->where('is_active', true)
+      ->first();
 
     return view('backend.super_admin.perizinan.finalisasi', compact('perizinan', 'activePreset'));
   }

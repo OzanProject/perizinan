@@ -126,18 +126,30 @@
                         @foreach($perizinan->dokumens as $dokumen)
                             <div class="col-md-6 mb-3">
                                 <div
-                                    class="p-3 border rounded h-100 d-flex align-items-center hover-shadow transition-all bg-light">
-                                    <i class="fas fa-file-pdf fa-2x text-danger mr-3"></i>
-                                    <div class="flex-grow-1 min-width-0">
-                                        <p class="mb-0 font-weight-bold text-sm text-truncate"
-                                            title="{{ $dokumen->nama_file }}">{{ $dokumen->nama_file }}</p>
-                                        <small class="text-muted text-uppercase"
-                                            style="font-size: 10px;">{{ $dokumen->created_at->translatedFormat('d M Y') }}</small>
+                                    class="p-3 border rounded h-100 d-flex flex-column justify-content-between hover-shadow transition-all {{ ($dokumen->verification_status ?? 'pending') === 'revision' ? 'bg-warning-light border-warning' : 'bg-light' }}">
+                                    <div class="d-flex align-items-center">
+                                        <i class="fas fa-file-pdf fa-2x text-danger mr-3"></i>
+                                        <div class="flex-grow-1 min-width-0">
+                                            <p class="mb-0 font-weight-bold text-sm text-truncate"
+                                                title="{{ $dokumen->nama_file }}">{{ $dokumen->nama_file }}</p>
+                                            <small class="text-muted text-uppercase"
+                                                style="font-size: 10px;">{{ $dokumen->created_at->translatedFormat('d M Y') }}</small>
+                                            @if(($dokumen->verification_status ?? 'pending') === 'revision')
+                                                <span class="badge badge-warning text-dark ml-1">Perlu Revisi</span>
+                                            @elseif(($dokumen->verification_status ?? 'pending') === 'approved')
+                                                <span class="badge badge-success ml-1">Sesuai</span>
+                                            @endif
+                                        </div>
+                                        <a href="{{ Storage::url($dokumen->path) }}" target="_blank"
+                                            class="btn btn-sm btn-outline-primary ml-2 rounded-circle" title="Preview">
+                                            <i class="fas fa-eye"></i>
+                                        </a>
                                     </div>
-                                    <a href="{{ Storage::url($dokumen->path) }}" target="_blank"
-                                        class="btn btn-sm btn-outline-primary ml-2 rounded-circle" title="Preview">
-                                        <i class="fas fa-eye"></i>
-                                    </a>
+                                    @if(($dokumen->verification_status ?? 'pending') === 'revision' && $dokumen->revision_note)
+                                        <div class="mt-2 pt-2 border-top small text-dark font-weight-bold">
+                                            <i class="fas fa-exclamation-circle text-warning mr-1"></i> {{ $dokumen->revision_note }}
+                                        </div>
+                                    @endif
                                 </div>
                             </div>
                         @endforeach

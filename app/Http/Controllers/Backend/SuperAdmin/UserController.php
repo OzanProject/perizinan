@@ -24,7 +24,8 @@ class UserController extends Controller
     }
     public function index(Request $request)
     {
-        $query = User::where('dinas_id', Auth::user()->dinas_id);
+        $query = User::where('dinas_id', Auth::user()->dinas_id)
+            ->with(['roles', 'lembaga']);
 
         if ($request->filled('role') && $request->role != 'Semua Role') {
             $query->role($request->role);
@@ -35,23 +36,32 @@ class UserController extends Controller
         }
 
         if ($request->filled('search')) {
-            $query->where(function ($q) use ($request) {
-                $q->where('name', 'like', '%' . $request->search . '%')
-                    ->orWhere('email', 'like', '%' . $request->search . '%')
-                    ->orWhere('nip', 'like', '%' . $request->search . '%');
+            $search = trim((string) $request->search);
+            $query->where(function ($q) use ($search) {
+                $q->where('name', 'like', '%' . $search . '%')
+                    ->orWhere('email', 'like', '%' . $search . '%')
+                    ->orWhere('nip', 'like', '%' . $search . '%');
             });
         }
 
-        $users = $query->leftJoin('model_has_roles', function ($join) {
-            $join->on('users.id', '=', 'model_has_roles.model_id')
-                ->where('model_has_roles.model_type', '=', User::class);
-        })
-            ->leftJoin('roles', 'model_has_roles.role_id', '=', 'roles.id')
-            ->select('users.*')
-            ->orderByRaw("CASE WHEN roles.name = 'super_admin' THEN 0 ELSE 1 END")
-            ->orderBy('users.created_at', 'desc')
-            ->paginate(10)
-            ->withQueryString();
+        $sort = $request->input('sort', 'default');
+        match ($sort) {
+            'az' => $query->orderBy('users.name', 'asc'),
+            'za' => $query->orderBy('users.name', 'desc'),
+            'terlama' => $query->orderBy('users.created_at', 'asc'),
+            'terbaru' => $query->orderBy('users.created_at', 'desc'),
+            default => $query->leftJoin('model_has_roles', function ($join) {
+                $join->on('users.id', '=', 'model_has_roles.model_id')
+                    ->where('model_has_roles.model_type', '=', User::class);
+            })
+                ->leftJoin('roles', 'model_has_roles.role_id', '=', 'roles.id')
+                ->select('users.*')
+                ->distinct()
+                ->orderByRaw("CASE WHEN roles.name = 'super_admin' THEN 0 ELSE 1 END")
+                ->orderBy('users.created_at', 'desc'),
+        };
+
+        $users = $query->paginate(10)->withQueryString();
 
         $roles = Role::whereIn('name', ['super_admin', 'verifikator', 'head_of_dept', 'admin_lembaga', 'bidang_dikmas', 'bidang_paud'])->get();
 
@@ -63,7 +73,7 @@ class UserController extends Controller
             ->orderBy('nama_lembaga')
             ->get();
 
-        return view('backend.super_admin.users.index', compact('users', 'roles', 'lembagas'));
+        return view('backend.super_admin.users.index', compact('users', 'roles', 'lembagas', 'sort'));
     }
 
     public function store(Request $request)

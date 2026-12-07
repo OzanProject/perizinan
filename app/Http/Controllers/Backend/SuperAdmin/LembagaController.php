@@ -12,24 +12,62 @@ class LembagaController extends Controller
 {
   public function index(Request $request)
   {
-    $query = Lembaga::where('dinas_id', Auth::user()->dinas_id)
+    $dinasId = Auth::user()->dinas_id;
+    $query = Lembaga::where('dinas_id', $dinasId)
       ->with([
         'users' => function ($q) {
           $q->role('admin_lembaga');
         }
       ]);
 
-    if ($request->has('search')) {
-      $search = $request->get('search');
+    if ($request->filled('search')) {
+      $search = trim((string) $request->get('search'));
       $query->where(function ($q) use ($search) {
         $q->where('nama_lembaga', 'like', "%{$search}%")
-          ->orWhere('npsn', 'like', "%{$search}%");
+          ->orWhere('npsn', 'like', "%{$search}%")
+          ->orWhere('kecamatan', 'like', "%{$search}%")
+          ->orWhere('alamat', 'like', "%{$search}%");
       });
     }
 
-    $lembagas = $query->latest()->paginate(10);
+    if ($request->filled('jenjang')) {
+      $query->where('jenjang', $request->get('jenjang'));
+    }
 
-    return view('backend.super_admin.lembaga.index', compact('lembagas'));
+    if ($request->filled('kecamatan')) {
+      $query->where('kecamatan', $request->get('kecamatan'));
+    }
+
+    $sort = $request->get('sort', 'terbaru');
+    match ($sort) {
+      'az' => $query->orderBy('nama_lembaga', 'asc'),
+      'za' => $query->orderBy('nama_lembaga', 'desc'),
+      'terlama' => $query->oldest(),
+      default => $query->latest(),
+    };
+
+    $lembagas = $query->paginate(10)->withQueryString();
+
+    $jenjangList = Lembaga::where('dinas_id', $dinasId)
+      ->whereNotNull('jenjang')
+      ->where('jenjang', '!=', '')
+      ->distinct()
+      ->orderBy('jenjang')
+      ->pluck('jenjang');
+
+    $kecamatanList = Lembaga::where('dinas_id', $dinasId)
+      ->whereNotNull('kecamatan')
+      ->where('kecamatan', '!=', '')
+      ->distinct()
+      ->orderBy('kecamatan')
+      ->pluck('kecamatan');
+
+    return view('backend.super_admin.lembaga.index', compact(
+      'lembagas',
+      'jenjangList',
+      'kecamatanList',
+      'sort'
+    ));
   }
 
   public function create()
@@ -39,25 +77,28 @@ class LembagaController extends Controller
 
   public function store(Request $request)
   {
-    $request->validate([
+    $validated = $request->validate([
       'nama_lembaga' => 'required|string|max:255',
-      'jenjang' => 'required|string',
+      'jenjang' => 'required|string|max:50',
       'npsn' => 'required|string|max:20|unique:lembagas,npsn',
       'kecamatan' => 'required|string|max:255',
       'alamat' => 'required|string',
+      'telepon' => 'nullable|string|max:50',
+      'email' => 'nullable|email|max:255',
+      'website' => 'nullable|string|max:255',
       'logo' => 'nullable|image|mimes:jpeg,png,jpg,gif|max:2048',
     ], [
       'npsn.unique' => 'NPSN ini sudah terdaftar di sistem. Jika tidak muncul di daftar Anda, kemungkinan terdaftar di Dinas lain.',
     ]);
 
-    $data = $request->except('logo');
+    unset($validated['logo']);
+    $data = $validated;
     $data['dinas_id'] = Auth::user()->dinas_id;
 
     if ($request->hasFile('logo')) {
       $file = $request->file('logo');
-      $filename = 'logo_' . $request->npsn . '.' . $file->getClientOriginalExtension();
-      $path = $file->storeAs('logos', $filename, 'public');
-      $data['logo'] = $path;
+      $filename = 'logo_' . $validated['npsn'] . '_' . time() . '.' . $file->getClientOriginalExtension();
+      $data['logo'] = $file->storeAs('logos', $filename, 'public');
     }
 
     Lembaga::create($data);
@@ -82,27 +123,29 @@ class LembagaController extends Controller
   {
     $this->authorizeSuperAdmin($lembaga);
 
-    $request->validate([
+    $validated = $request->validate([
       'nama_lembaga' => 'required|string|max:255',
-      'jenjang' => 'required|string',
+      'jenjang' => 'required|string|max:50',
       'npsn' => 'required|string|max:20|unique:lembagas,npsn,' . $lembaga->id,
       'kecamatan' => 'required|string|max:255',
       'alamat' => 'required|string',
+      'telepon' => 'nullable|string|max:50',
+      'email' => 'nullable|email|max:255',
+      'website' => 'nullable|string|max:255',
       'logo' => 'nullable|image|mimes:jpeg,png,jpg,gif|max:2048',
     ]);
 
-    $data = $request->except('logo');
+    unset($validated['logo']);
+    $data = $validated;
 
     if ($request->hasFile('logo')) {
-      // Delete old logo
       if ($lembaga->logo) {
         Storage::disk('public')->delete($lembaga->logo);
       }
 
       $file = $request->file('logo');
-      $filename = 'logo_' . $request->npsn . '.' . $file->getClientOriginalExtension();
-      $path = $file->storeAs('logos', $filename, 'public');
-      $data['logo'] = $path;
+      $filename = 'logo_' . $validated['npsn'] . '_' . time() . '.' . $file->getClientOriginalExtension();
+      $data['logo'] = $file->storeAs('logos', $filename, 'public');
     }
 
     $lembaga->update($data);

@@ -67,6 +67,8 @@ Route::middleware('auth')->group(function () {
         Route::post('perizinan/{perizinan}/auto-release', [App\Http\Controllers\Backend\SuperAdmin\PerizinanController::class, 'autoRelease'])->name('perizinan.auto_release');
         Route::post('perizinan/{perizinan}/revision', [App\Http\Controllers\Backend\SuperAdmin\PerizinanController::class, 'needRevision'])->name('perizinan.revision');
         Route::post('perizinan/{perizinan}/reject', [App\Http\Controllers\Backend\SuperAdmin\PerizinanController::class, 'reject'])->name('perizinan.reject');
+        Route::post('perizinan/{perizinan}/dokumen/{dokumen}/review', [App\Http\Controllers\Backend\SuperAdmin\PerizinanController::class, 'reviewDokumen'])->name('perizinan.dokumen.review');
+        Route::post('perizinan/{perizinan}/dokumen/upload', [App\Http\Controllers\Backend\SuperAdmin\PerizinanController::class, 'uploadDokumen'])->name('perizinan.dokumen.upload');
         Route::post('/perizinan/{perizinan}/discussion', [\App\Http\Controllers\Backend\PerizinanDiscussionController::class, 'store'])->name('perizinan.discussion.store');
 
         // Pengguna
@@ -104,6 +106,8 @@ Route::middleware('auth')->group(function () {
             Route::get('jenis-perizinan/{jenisPerizinan}/template', [\App\Http\Controllers\Backend\SuperAdmin\JenisPerizinanTemplateController::class, 'edit'])->name('jenis_perizinan.template');
             Route::post('jenis-perizinan/{jenisPerizinan}/template', [\App\Http\Controllers\Backend\SuperAdmin\JenisPerizinanTemplateController::class, 'update'])->name('jenis_perizinan.template.update');
             Route::post('jenis-perizinan/{jenisPerizinan}/template/preview', [\App\Http\Controllers\Backend\SuperAdmin\JenisPerizinanTemplateController::class, 'preview'])->name('jenis_perizinan.template.preview');
+            Route::post('jenis-perizinan/{jenisPerizinan}/presets', [\App\Http\Controllers\Backend\SuperAdmin\JenisPerizinanTemplateController::class, 'storePreset'])->name('jenis_perizinan.presets.store');
+            Route::delete('jenis-perizinan/{jenisPerizinan}/presets/{templatePreset}', [\App\Http\Controllers\Backend\SuperAdmin\JenisPerizinanTemplateController::class, 'destroyPreset'])->name('jenis_perizinan.presets.destroy');
             Route::get('jenis-perizinan/{jenisPerizinan}/syarat', [\App\Http\Controllers\Backend\SuperAdmin\JenisPerizinanSyaratController::class, 'index'])->name('jenis_perizinan.syarat.index');
             Route::post('jenis-perizinan/{jenisPerizinan}/syarat', [\App\Http\Controllers\Backend\SuperAdmin\JenisPerizinanSyaratController::class, 'store'])->name('jenis_perizinan.syarat.store');
             Route::put('jenis-perizinan/{jenisPerizinan}/syarat/{syarat}', [\App\Http\Controllers\Backend\SuperAdmin\JenisPerizinanSyaratController::class, 'update'])->name('jenis_perizinan.syarat.update');

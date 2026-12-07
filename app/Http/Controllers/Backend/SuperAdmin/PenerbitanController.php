@@ -40,6 +40,8 @@ class PenerbitanController extends Controller
   private function scopeByRole($query)
   {
     $user = Auth::user();
+    $query->where('dinas_id', $user->dinas_id);
+
     if ($user->hasRole('bidang_dikmas')) {
       $query->whereHas('lembaga', function ($q) {
         $q->whereIn('jenjang', ['PKBM', 'LKP']);
@@ -60,7 +62,8 @@ class PenerbitanController extends Controller
     $totalCount = (clone $query)->count();
     $perizinans = $query->with(['lembaga', 'jenisPerizinan'])
       ->latest()
-      ->paginate(10);
+      ->paginate(10)
+      ->withQueryString();
 
     return view('backend.super_admin.penerbitan.antrian', compact('perizinans', 'totalCount'));
   }
@@ -73,7 +76,8 @@ class PenerbitanController extends Controller
     $totalCount = (clone $query)->count();
     $perizinans = $query->with(['lembaga', 'jenisPerizinan'])
       ->latest()
-      ->paginate(10);
+      ->paginate(10)
+      ->withQueryString();
 
     return view('backend.super_admin.penerbitan.riwayat', compact('perizinans', 'totalCount'));
   }
@@ -90,13 +94,15 @@ class PenerbitanController extends Controller
       PerizinanStatus::SELESAI
     ]);
 
-    // Filter Pencarian
+    // Filter Pencarian (Nama Lembaga, NPSN, Nomor Surat, ID)
     if ($request->filled('search')) {
-      $search = $request->search;
+      $search = trim((string) $request->search);
       $query->where(function ($q) use ($search) {
         $q->whereHas('lembaga', function ($ql) use ($search) {
-          $ql->where('nama_lembaga', 'like', "%{$search}%");
-        })->orWhere('id', 'like', "%{$search}%");
+          $ql->where('nama_lembaga', 'like', "%{$search}%")
+            ->orWhere('npsn', 'like', "%{$search}%");
+        })->orWhere('nomor_surat', 'like', "%{$search}%")
+          ->orWhere('id', 'like', "%{$search}%");
       });
     }
 

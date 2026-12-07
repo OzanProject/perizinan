@@ -10,9 +10,11 @@ use App\Models\Dinas;
 use App\Models\JenisPerizinan;
 use App\Models\Lembaga;
 use App\Models\Perizinan;
+use App\Models\TemplatePreset;
 use App\Services\CertificateTemplateService;
 use App\Services\TemplateSanitizationService;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
@@ -27,7 +29,7 @@ class JenisPerizinanTemplateController extends Controller
         $dinas = Auth::user()->dinas;
         abort_if(!$dinas, 403, 'Data Dinas tidak ditemukan.');
 
-        $presets = CertificateTemplateService::getPresets();
+        $presets = CertificateTemplateService::getPresetsForDinas($dinas->id);
         $logoUrl = $dinas->logo ? asset('storage/' . $dinas->logo) : null;
         $watermarkUrl = $dinas->watermark_img ? asset('storage/' . $dinas->watermark_img) : $logoUrl;
         $frameUrl = $dinas->watermark_border_img ? asset('storage/' . $dinas->watermark_border_img) : null;
@@ -92,6 +94,19 @@ class JenisPerizinanTemplateController extends Controller
                 $file = $request->file('template_word');
                 $filename = 'word_template_' . $jenisPerizinan->id . '_' . time() . '.' . $file->getClientOriginalExtension();
                 $dataToUpdate['template_word_path'] = $file->storeAs('templates/word', $filename, 'public');
+            } elseif (!$request->boolean('remove_template_word') && $request->filled('preset_word_id')) {
+                $preset = TemplatePreset::where('id', $request->integer('preset_word_id'))
+                    ->where('dinas_id', $dinas->id)
+                    ->first();
+
+                if ($preset && $preset->template_word_path && Storage::disk('public')->exists($preset->template_word_path)) {
+                    if ($jenisPerizinan->template_word_path) {
+                        Storage::disk('public')->delete($jenisPerizinan->template_word_path);
+                    }
+                    $newPath = 'templates/word/word_template_' . $jenisPerizinan->id . '_' . time() . '.docx';
+                    Storage::disk('public')->copy($preset->template_word_path, $newPath);
+                    $dataToUpdate['template_word_path'] = $newPath;
+                }
             }
 
             $jenisPerizinan->update($dataToUpdate);
@@ -178,6 +193,107 @@ class JenisPerizinanTemplateController extends Controller
             'paper_size' => $paperSize,
             'orientation' => $orientation,
         ]);
+    }
+
+    /**
+     * Upload contoh asli Dinas (.docx / .html) atau simpan kanvas editor menjadi Preset resmi Dinas.
+     */
+    public function storePreset(
+        Request $request,
+        JenisPerizinan $jenisPerizinan,
+        TemplateSanitizationService $sanitizationService
+    ): RedirectResponse {
+        abort_if($jenisPerizinan->dinas_id !== Auth::user()->dinas_id, 403);
+
+        $dinas = Auth::user()->dinas;
+        abort_if(!$dinas, 403, 'Data Dinas tidak ditemukan.');
+
+        $validated = $request->validate([
+            'source_type' => ['required', 'in:upload,canvas'],
+            'name' => ['required', 'string', 'max:150'],
+            'description' => ['nullable', 'string', 'max:255'],
+            'paper_size' => ['required', 'in:F4,A4,f4,a4'],
+            'orientation' => ['required', 'in:portrait,landscape'],
+            'use_border' => ['nullable'],
+            'border_type' => ['nullable', 'in:default,paud,lkp,pkbm'],
+            'preset_file' => ['required_if:source_type,upload', 'nullable', 'file', 'mimes:docx,html,htm', 'max:5120'],
+            'canvas_html' => ['required_if:source_type,canvas', 'nullable', 'string'],
+        ], [
+            'name.required' => 'Nama preset wajib diisi.',
+            'preset_file.required_if' => 'Pilih file contoh (.docx atau .html) milik Dinas.',
+            'preset_file.mimes' => 'File preset harus berformat .docx, .html, atau .htm.',
+            'preset_file.max' => 'Ukuran file preset maksimal 5 MB.',
+        ]);
+
+        $wordPath = null;
+        $originalFilename = null;
+
+        try {
+            if ($validated['source_type'] === 'upload') {
+                $file = $request->file('preset_file');
+                $originalFilename = $file->getClientOriginalName();
+                $ext = strtolower($file->getClientOriginalExtension());
+
+                if ($ext === 'docx') {
+                    $storedName = 'preset_' . $dinas->id . '_' . time() . '_' . Str::random(6) . '.docx';
+                    $wordPath = $file->storeAs('template_presets/word', $storedName, 'public');
+                    $rawHtml = CertificateTemplateService::extractHtmlFromDocx(Storage::disk('public')->path($wordPath));
+                } else {
+                    $rawHtml = CertificateTemplateService::extractBodyHtml((string) file_get_contents($file->getRealPath()));
+                }
+            } else {
+                $rawHtml = (string) ($validated['canvas_html'] ?? '');
+                $originalFilename = 'Dari Kanvas Editor';
+            }
+
+            $sanitizedHtml = $sanitizationService->execute($rawHtml, $dinas);
+            if (trim(strip_tags($sanitizedHtml)) === '' && !str_contains($sanitizedHtml, '[LOGO_DINAS]')) {
+                if ($wordPath) {
+                    Storage::disk('public')->delete($wordPath);
+                }
+                return back()->with('error', 'Konten preset kosong atau tidak dapat dibaca. Pastikan file berisi teks/tabel surat.');
+            }
+
+            TemplatePreset::create([
+                'dinas_id' => $dinas->id,
+                'created_by' => Auth::id(),
+                'name' => trim($validated['name']),
+                'description' => !empty($validated['description']) ? trim((string) $validated['description']) : null,
+                'paper_size' => strtoupper($validated['paper_size']),
+                'orientation' => strtolower($validated['orientation']),
+                'use_border' => $request->input('use_border') == '1',
+                'border_type' => $validated['border_type'] ?? 'default',
+                'template_html' => $sanitizedHtml,
+                'template_word_path' => $wordPath,
+                'original_filename' => $originalFilename,
+            ]);
+
+            return redirect()
+                ->route('super_admin.jenis_perizinan.template', $jenisPerizinan)
+                ->with('success', 'Preset "' . trim($validated['name']) . '" berhasil disimpan ke galeri Layout Dinas.');
+        } catch (\Throwable $e) {
+            if ($wordPath) {
+                Storage::disk('public')->delete($wordPath);
+            }
+            return back()->with('error', 'Gagal memproses file preset: ' . $e->getMessage());
+        }
+    }
+
+    public function destroyPreset(JenisPerizinan $jenisPerizinan, TemplatePreset $templatePreset): RedirectResponse
+    {
+        abort_if($jenisPerizinan->dinas_id !== Auth::user()->dinas_id, 403);
+        abort_if($templatePreset->dinas_id !== Auth::user()->dinas_id, 403);
+
+        if ($templatePreset->template_word_path) {
+            Storage::disk('public')->delete($templatePreset->template_word_path);
+        }
+
+        $name = $templatePreset->name;
+        $templatePreset->delete();
+
+        return redirect()
+            ->route('super_admin.jenis_perizinan.template', $jenisPerizinan)
+            ->with('success', 'Preset "' . $name . '" berhasil dihapus dari daftar layout.');
     }
 
     private function resolveFramePaths(Dinas $dinas, ?string $frameUrl): array

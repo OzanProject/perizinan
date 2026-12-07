@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Backend\SuperAdmin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Jenjang;
+use App\Models\Lembaga;
 use Illuminate\Http\Request;
 
 class JenjangController extends Controller
@@ -50,6 +51,10 @@ class JenjangController extends Controller
 
     public function destroy(Jenjang $jenjang)
     {
+        if (Lembaga::where('jenjang', $jenjang->nama)->exists()) {
+            return back()->with('error', 'Jenjang tidak dapat dihapus karena masih digunakan oleh data Lembaga.');
+        }
+
         $jenjang->delete();
         return redirect()->route('super_admin.jenjang.index')->with('success', 'Jenjang berhasil dihapus.');
     }

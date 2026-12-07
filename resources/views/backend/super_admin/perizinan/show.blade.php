@@ -198,32 +198,113 @@
 
                   <!-- Dokumen Persyaratan -->
                   <div class="card premium-card mb-0 border border-light shadow-sm">
-                    <div class="card-header bg-white py-3">
-                      <h5 class="card-title font-weight-bold text-dark mb-0"><i class="fas fa-file-pdf mr-2 text-danger"></i> Dokumen Persyaratan & Berkas</h5>
+                    <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center flex-wrap" style="gap: 8px;">
+                      <h5 class="card-title font-weight-bold text-dark mb-0"><i class="fas fa-file-pdf mr-2 text-danger"></i> Dokumen Persyaratan &amp; Berkas</h5>
+                      <button type="button" class="btn btn-sm btn-primary font-weight-bold btn-action"
+                        onclick="openUploadDokumenModal('', '', 'Unggah / Tambah Berkas Revisi')">
+                        <i class="fas fa-cloud-upload-alt mr-1"></i> Unggah / Revisi Berkas
+                      </button>
                     </div>
                     <div class="card-body p-4 bg-light">
                       <div class="row">
                         @forelse($perizinan->dokumens as $dokumen)
+                          @php
+                            $docStatus = $dokumen->verification_status ?? 'pending';
+                            $docBadgeClass = match ($docStatus) {
+                              'approved' => 'badge-soft-success',
+                              'revision' => 'badge-soft-warning',
+                              default => 'badge-soft-secondary',
+                            };
+                            $docBadgeLabel = match ($docStatus) {
+                              'approved' => 'Sesuai',
+                              'revision' => 'Perlu Revisi',
+                              default => 'Belum Diperiksa',
+                            };
+                          @endphp
                           <div class="col-md-6 mb-3">
-                            <div class="d-flex align-items-center p-3 bg-white border rounded shadow-sm">
-                              <div class="mr-3 bg-danger-light rounded p-2 text-danger" style="background: #f8d7da;">
-                                <i class="fas fa-file-pdf fa-2x"></i>
+                            <div class="p-3 bg-white border rounded shadow-sm h-100 d-flex flex-column justify-content-between">
+                              <div>
+                                <div class="d-flex justify-content-between align-items-start mb-2">
+                                  <span class="badge badge-light border text-muted small">
+                                    {{ $dokumen->syarat?->nama_dokumen ?? 'Berkas Lampiran' }}
+                                  </span>
+                                  <span class="badge {{ $docBadgeClass }} px-2 py-1 rounded-pill" style="font-size: 10px;">
+                                    {{ $docBadgeLabel }}
+                                  </span>
+                                </div>
+                                <div class="d-flex align-items-center mb-2">
+                                  <div class="mr-3 rounded p-2 text-danger" style="background: #f8d7da;">
+                                    <i class="fas fa-file-pdf fa-lg"></i>
+                                  </div>
+                                  <div class="flex-grow-1 overflow-hidden">
+                                    <h6 class="mb-0 font-weight-bold text-dark text-truncate" title="{{ $dokumen->nama_file }}">{{ $dokumen->nama_file }}</h6>
+                                    <small class="text-muted">Diperbarui {{ $dokumen->updated_at?->format('d M Y, H:i') }}</small>
+                                  </div>
+                                </div>
+
+                                @if($dokumen->revision_note)
+                                  <div class="alert {{ $docStatus === 'revision' ? 'alert-warning' : 'alert-light border' }} small p-2 mb-2">
+                                    <strong><i class="fas fa-comment-alt mr-1"></i> Catatan:</strong> {{ $dokumen->revision_note }}
+                                  </div>
+                                @endif
                               </div>
-                              <div class="flex-grow-1 overflow-hidden">
-                                <h6 class="mb-1 font-weight-bold text-dark text-truncate" title="{{ $dokumen->nama_file }}">{{ $dokumen->nama_file }}</h6>
-                                <a href="{{ asset('storage/' . $dokumen->path) }}" target="_blank" class="btn btn-xs btn-outline-primary font-weight-bold px-3">
-                                  <i class="fas fa-external-link-alt mr-1"></i> Buka File
+
+                              <div class="d-flex flex-wrap pt-2 border-top" style="gap: 4px;">
+                                <a href="{{ asset('storage/' . $dokumen->path) }}" target="_blank" class="btn btn-xs btn-outline-primary font-weight-bold px-2">
+                                  <i class="fas fa-external-link-alt mr-1"></i> Buka
                                 </a>
+
+                                @if($docStatus !== 'approved')
+                                  <form action="{{ route('super_admin.perizinan.dokumen.review', [$perizinan, $dokumen]) }}" method="POST" class="d-inline">
+                                    @csrf
+                                    <input type="hidden" name="verification_status" value="approved">
+                                    <button type="submit" class="btn btn-xs btn-outline-success font-weight-bold px-2" title="Tandai berkas sesuai">
+                                      <i class="fas fa-check mr-1"></i> Sesuai
+                                    </button>
+                                  </form>
+                                @endif
+
+                                <button type="button" class="btn btn-xs btn-outline-warning text-dark font-weight-bold px-2"
+                                  onclick="openReviewDokumenModal({{ $dokumen->id }}, @json($dokumen->syarat?->nama_dokumen ?: $dokumen->nama_file), @json($dokumen->revision_note ?? ''))">
+                                  <i class="fas fa-pen mr-1"></i> Revisi
+                                </button>
+
+                                <button type="button" class="btn btn-xs btn-outline-info font-weight-bold px-2"
+                                  onclick="openUploadDokumenModal({{ $dokumen->id }}, '{{ $dokumen->syarat_perizinan_id }}', @json('Ganti Berkas: ' . ($dokumen->syarat?->nama_dokumen ?: $dokumen->nama_file)))">
+                                  <i class="fas fa-sync-alt mr-1"></i> Ganti File
+                                </button>
                               </div>
                             </div>
                           </div>
                         @empty
                           <div class="col-12 text-center py-5 bg-white rounded shadow-sm" style="border: 2px dashed #dee2e6;">
                             <i class="fas fa-cloud-upload-alt fa-3x mb-3 text-muted opacity-50"></i>
-                            <p class="mb-0 font-weight-bold text-muted">Belum ada dokumen persyaratan yang diunggah.</p>
+                            <p class="mb-2 font-weight-bold text-muted">Belum ada dokumen persyaratan yang diunggah.</p>
+                            <button type="button" class="btn btn-sm btn-primary font-weight-bold"
+                              onclick="openUploadDokumenModal('', '', 'Unggah Berkas Persyaratan')">
+                              <i class="fas fa-upload mr-1"></i> Unggah Berkas Sekarang
+                            </button>
                           </div>
                         @endforelse
                       </div>
+
+                      @php
+                        $uploadedSyaratIds = $perizinan->dokumens->pluck('syarat_perizinan_id')->filter()->all();
+                        $missingSyarats = ($perizinan->jenisPerizinan?->syarats ?? collect())->whereNotIn('id', $uploadedSyaratIds);
+                      @endphp
+                      @if($missingSyarats->isNotEmpty())
+                        <div class="mt-3 pt-3 border-top">
+                          <p class="small font-weight-bold text-muted text-uppercase mb-2">Syarat Belum Terunggah:</p>
+                          <div class="d-flex flex-wrap" style="gap: 6px;">
+                            @foreach($missingSyarats as $missing)
+                              <button type="button" class="btn btn-xs btn-outline-secondary font-weight-bold"
+                                onclick="openUploadDokumenModal('', '{{ $missing->id }}', @json('Unggah Syarat: ' . $missing->nama_dokumen))">
+                                <i class="fas fa-plus mr-1 text-primary"></i> {{ $missing->nama_dokumen }}
+                              </button>
+                            @endforeach
+                          </div>
+                        </div>
+                      @endif
                     </div>
                   </div>
 
@@ -348,6 +429,12 @@
                   @endif
                 @endif
 
+                @if($perizinan->status === \App\Enums\PerizinanStatus::PERBAIKAN->value)
+                  <button type="button" class="btn btn-warning btn-block font-weight-bold text-dark btn-action mb-3" data-toggle="modal" data-target="#modalRevision">
+                    <i class="fas fa-pen-nib mr-2"></i> PERBARUI CATATAN PERBAIKAN
+                  </button>
+                @endif
+
                 <div class="mt-4 p-3 bg-light rounded small border">
                   <p class="mb-1 text-muted font-italic"><i class="fas fa-clock mr-1"></i> Riwayat Verifikasi:</p>
                   <span class="text-dark font-weight-bold d-block">
@@ -384,7 +471,7 @@
           <div class="modal-body p-4">
             <div class="form-group mb-0">
               <label class="text-xs font-bold text-muted text-uppercase tracking-wider mb-2 d-block">Pesan untuk Lembaga</label>
-              <textarea name="catatan" rows="5" class="form-control font-weight-bold bg-light" placeholder="Contoh: Lampiran Akta Notaris terpotong, mohon unggah ulang versi lengkap..." required></textarea>
+              <textarea name="catatan" rows="5" class="form-control font-weight-bold bg-light" placeholder="Contoh: Lampiran Akta Notaris terpotong, mohon unggah ulang versi lengkap..." required>{{ $perizinan->status === \App\Enums\PerizinanStatus::PERBAIKAN->value ? $perizinan->catatan_verifikator : '' }}</textarea>
             </div>
             <div class="alert alert-light border small text-muted mt-3 mb-0 px-3 py-2">
               <i class="fas fa-info-circle mr-1"></i> Pesan ini akan langsung tampil di dashboard lembaga.
@@ -506,6 +593,85 @@
     </div>
   @endif
 
+  <!-- Modal Tandai Revisi Per Berkas -->
+  <div class="modal fade" id="modalDokumenReview" tabindex="-1" role="dialog" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered" role="document">
+      <div class="modal-content shadow-lg border-0" style="border-radius: 15px;">
+        <div class="modal-header bg-warning py-3">
+          <h5 class="modal-title font-weight-bold text-dark"><i class="fas fa-file-medical-alt mr-2"></i> Revisi Berkas</h5>
+          <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+            <span aria-hidden="true">&times;</span>
+          </button>
+        </div>
+        <form id="formDokumenReview" method="POST">
+          @csrf
+          <input type="hidden" name="verification_status" value="revision">
+          <div class="modal-body p-4">
+            <p class="small text-muted mb-2">Berkas: <strong id="reviewDokumenTitle" class="text-dark"></strong></p>
+            <div class="form-group mb-3">
+              <label class="small font-weight-bold text-muted text-uppercase mb-2 d-block">Catatan Revisi Berkas <span class="text-danger">*</span></label>
+              <textarea name="revision_note" id="reviewDokumenNote" rows="4" class="form-control bg-light font-weight-bold" required
+                placeholder="Contoh: Scan buram/terpotong di halaman 2, mohon unggah ulang resolusi jelas..."></textarea>
+            </div>
+            @if($perizinan->status === \App\Enums\PerizinanStatus::DIAJUKAN->value)
+              <div class="custom-control custom-checkbox">
+                <input type="checkbox" class="custom-control-input" id="sendToRevisionCheck" name="send_to_revision" value="1">
+                <label class="custom-control-label small font-weight-bold text-dark" for="sendToRevisionCheck">
+                  Sekaligus kembalikan pengajuan ke status <em>Perbaikan</em> agar lembaga bisa unggah ulang
+                </label>
+              </div>
+            @endif
+          </div>
+          <div class="modal-footer bg-light px-4 border-0">
+            <button type="button" class="btn btn-light font-weight-bold px-4 border" data-dismiss="modal">Batal</button>
+            <button type="submit" class="btn btn-warning font-weight-bold px-4 text-dark shadow-sm">Simpan Revisi Berkas</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Ganti / Unggah Berkas Revisi Langsung -->
+  <div class="modal fade" id="modalDokumenUpload" tabindex="-1" role="dialog" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered" role="document">
+      <div class="modal-content shadow-lg border-0" style="border-radius: 15px;">
+        <div class="modal-header bg-info text-white py-3">
+          <h5 class="modal-title font-weight-bold"><i class="fas fa-cloud-upload-alt mr-2"></i> <span id="uploadDokumenModalTitleText">Unggah / Ganti Berkas Revisi</span></h5>
+          <button type="button" class="close text-white" data-dismiss="modal" aria-label="Close">
+            <span aria-hidden="true">&times;</span>
+          </button>
+        </div>
+        <form action="{{ route('super_admin.perizinan.dokumen.upload', $perizinan) }}" method="POST" enctype="multipart/form-data">
+          @csrf
+          <input type="hidden" name="dokumen_id" id="uploadDokumenId">
+          <div class="modal-body p-4">
+            <div class="form-group" id="uploadSyaratGroup">
+              <label class="small font-weight-bold text-muted text-uppercase mb-1">Jenis Persyaratan / Berkas</label>
+              <select name="syarat_perizinan_id" id="uploadSyaratSelect" class="form-control bg-light">
+                <option value="">-- Lampiran Tambahan / Umum --</option>
+                @foreach($perizinan->jenisPerizinan?->syarats ?? [] as $syaratOption)
+                  <option value="{{ $syaratOption->id }}">{{ $syaratOption->nama_dokumen }}</option>
+                @endforeach
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="small font-weight-bold text-muted text-uppercase mb-1">Pilih File Baru (PDF / JPG / PNG, maks. 5 MB) <span class="text-danger">*</span></label>
+              <input type="file" name="file" class="form-control-file border rounded p-2 bg-light" accept=".pdf,.jpg,.jpeg,.png" required>
+            </div>
+            <div class="form-group mb-0">
+              <label class="small font-weight-bold text-muted text-uppercase mb-1">Catatan Pembaruan (Opsional)</label>
+              <textarea name="revision_note" rows="2" class="form-control bg-light" placeholder="Contoh: Berkas perbaikan sudah diperiksa dan diganti petugas..."></textarea>
+            </div>
+          </div>
+          <div class="modal-footer bg-light px-4 border-0">
+            <button type="button" class="btn btn-light font-weight-bold px-4 border" data-dismiss="modal">Batal</button>
+            <button type="submit" class="btn btn-info font-weight-bold px-4 shadow-sm">Unggah &amp; Simpan Berkas</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
   <div class="modal fade" id="modalPrintDraft" tabindex="-1" role="dialog" aria-hidden="true">
     <div class="modal-dialog modal-xl modal-dialog-scrollable" role="document">
       <div class="modal-content bg-light">
@@ -540,6 +706,30 @@
     <script>
       let draftZoom = 0.8;
 
+      function openReviewDokumenModal(dokumenId, title, currentNote) {
+        const baseAction = @json(route('super_admin.perizinan.dokumen.review', [$perizinan->id, '__DOC__']));
+        document.getElementById('formDokumenReview').action = baseAction.replace('__DOC__', dokumenId);
+        document.getElementById('reviewDokumenTitle').textContent = title;
+        document.getElementById('reviewDokumenNote').value = currentNote || '';
+        $('#modalDokumenReview').modal('show');
+      }
+
+      function openUploadDokumenModal(dokumenId, syaratId, title) {
+        document.getElementById('uploadDokumenId').value = dokumenId || '';
+        document.getElementById('uploadDokumenModalTitleText').textContent = title || 'Unggah / Ganti Berkas Revisi';
+        const syaratGroup = document.getElementById('uploadSyaratGroup');
+        const syaratSelect = document.getElementById('uploadSyaratSelect');
+        if (syaratSelect && syaratId) {
+          syaratSelect.value = syaratId;
+        } else if (syaratSelect) {
+          syaratSelect.value = '';
+        }
+        if (syaratGroup) {
+          syaratGroup.style.display = dokumenId ? 'none' : 'block';
+        }
+        $('#modalDokumenUpload').modal('show');
+      }
+
       function insertQuickText(text) {
         document.getElementById('discussion-input').value = text;
         document.getElementById('discussion-input').focus();
@@ -560,7 +750,6 @@
             .then(response => response.json())
             .then(data => {
               if (data.success) {
-                // Tambahkan watermark DRAFT ke dalam HTML yang di-render
                 let html = data.html;
                 const draftWatermark = `<div style="position:fixed; top:50%; left:50%; transform:translate(-50%, -50%) rotate(-45deg); font-size:120px; font-weight:900; color:rgba(200,200,200,0.3); z-index:9999; pointer-events:none; text-transform:uppercase;">DRAFT</div>`;
                 html = html.replace('</body>', draftWatermark + '</body>');
@@ -582,18 +771,10 @@
         document.getElementById('draft-zoom-level').innerText = `${Math.round(draftZoom * 100)}%`;
       }
 
-      // Auto scroll chat
       $(document).ready(function () {
         var chatBox = document.getElementById('chat-container');
         if (chatBox) chatBox.scrollTop = chatBox.scrollHeight;
       });
-
-      function insertQuickText(text) {
-        const textarea = document.querySelector('input[name="message"]');
-        if (textarea) {
-          textarea.value = text;
-        }
-      }
     </script>
   @endpush
 @endsection

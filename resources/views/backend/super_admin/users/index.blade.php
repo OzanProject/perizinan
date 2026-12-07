@@ -29,7 +29,7 @@
                   placeholder="Nama, Email, atau NIP...">
               </div>
             </div>
-            <div class="col-md-3 form-group mb-md-0">
+            <div class="col-md-2 form-group mb-md-0">
               <label class="small font-weight-bold text-muted text-uppercase">Filter Role</label>
               <select name="role" class="form-control form-control-sm">
                 <option value="">Semua Role</option>
@@ -40,12 +40,22 @@
                 @endforeach
               </select>
             </div>
-            <div class="col-md-3 form-group mb-md-0">
+            <div class="col-md-2 form-group mb-md-0">
               <label class="small font-weight-bold text-muted text-uppercase">Status Akun</label>
               <select name="status" class="form-control form-control-sm">
                 <option value="">Semua Status</option>
                 <option value="Aktif" {{ request('status') == 'Aktif' ? 'selected' : '' }}>Aktif</option>
                 <option value="Non-Aktif" {{ request('status') == 'Non-Aktif' ? 'selected' : '' }}>Non-Aktif</option>
+              </select>
+            </div>
+            <div class="col-md-2 form-group mb-md-0">
+              <label class="small font-weight-bold text-muted text-uppercase">Urutkan</label>
+              <select name="sort" class="form-control form-control-sm">
+                <option value="default" {{ ($sort ?? 'default') === 'default' ? 'selected' : '' }}>Prioritas Role</option>
+                <option value="az" {{ ($sort ?? '') === 'az' ? 'selected' : '' }}>Nama A-Z</option>
+                <option value="za" {{ ($sort ?? '') === 'za' ? 'selected' : '' }}>Nama Z-A</option>
+                <option value="terbaru" {{ ($sort ?? '') === 'terbaru' ? 'selected' : '' }}>Terbaru</option>
+                <option value="terlama" {{ ($sort ?? '') === 'terlama' ? 'selected' : '' }}>Terlama</option>
               </select>
             </div>
             <div class="col-md-3 d-flex">
@@ -117,7 +127,7 @@
                         title="Reset Password">
                         <i class="fas fa-key text-warning"></i>
                       </button>
-                      <button onclick="openModal('edit', {{ json_encode($user->load(['roles', 'lembaga'])) }})"
+                      <button onclick="openModal('edit', {{ json_encode($user) }})"
                         class="btn btn-sm btn-default shadow-sm" title="Edit">
                         <i class="fas fa-pencil-alt text-primary"></i>
                       </button>
@@ -145,7 +155,7 @@
       </div>
       @if($users->hasPages())
         <div class="card-footer bg-white border-top">
-          {{ $users->links() }}
+          {{ $users->appends(request()->query())->links('pagination::bootstrap-4') }}
         </div>
       @endif
     </div>

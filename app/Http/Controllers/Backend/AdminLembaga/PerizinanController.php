@@ -208,6 +208,10 @@ class PerizinanController extends Controller
       'syarat_perizinan_id' => $syarat->id,
       'nama_file' => $file->getClientOriginalName(),
       'path' => $path,
+      'verification_status' => 'pending',
+      'revision_note' => null,
+      'reviewed_by' => null,
+      'reviewed_at' => null,
     ]);
 
     return response()->json([
