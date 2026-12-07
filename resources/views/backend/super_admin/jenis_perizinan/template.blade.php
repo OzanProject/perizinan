@@ -9,12 +9,19 @@
   @endpush
 
   @php
-    $selectedPaper = strtoupper(old('paper_size', $jenisPerizinan->paper_size ?? $activePreset->paper_size ?? 'F4'));
-    $selectedOrient = strtolower(old('orientation', $jenisPerizinan->orientation ?? $activePreset->orientation ?? 'portrait'));
-    $selectedUseBorder = old('use_border', $jenisPerizinan->use_border ? '1' : '0') == '1';
-    $selectedUseWatermark = old('use_watermark', $jenisPerizinan->use_watermark ? '1' : '0') == '1';
-    $selectedBorderType = old('border_type', $jenisPerizinan->border_type);
-    $initialHtml = old('template_html', $jenisPerizinan->template_html);
+    $hasPresetFormErrors = $errors->preset->any() || session()->has('preset_error');
+    $useMainOldInput = !$hasPresetFormErrors && ($errors->default->any() || session()->has('error'));
+
+    $selectedPaper = strtoupper($useMainOldInput ? old('paper_size', $jenisPerizinan->paper_size ?? $activePreset->paper_size ?? 'F4') : ($jenisPerizinan->paper_size ?? $activePreset->paper_size ?? 'F4'));
+    $selectedOrient = strtolower($useMainOldInput ? old('orientation', $jenisPerizinan->orientation ?? $activePreset->orientation ?? 'portrait') : ($jenisPerizinan->orientation ?? $activePreset->orientation ?? 'portrait'));
+    $selectedUseBorder = ($useMainOldInput ? old('use_border', $jenisPerizinan->use_border ? '1' : '0') : ($jenisPerizinan->use_border ? '1' : '0')) == '1';
+    $selectedUseWatermark = ($useMainOldInput ? old('use_watermark', $jenisPerizinan->use_watermark ? '1' : '0') : ($jenisPerizinan->use_watermark ? '1' : '0')) == '1';
+    $selectedBorderType = $useMainOldInput ? old('border_type', $jenisPerizinan->border_type) : $jenisPerizinan->border_type;
+    $initialHtml = $useMainOldInput ? old('template_html', $jenisPerizinan->template_html) : $jenisPerizinan->template_html;
+
+    $openPresetUpload = $hasPresetFormErrors || (bool) session('open_preset_upload', false);
+    $openPresetModal = $openPresetUpload || (bool) session('open_preset_modal', false);
+    $createdPresetKey = session('created_preset_key');
   @endphp
 
   <div class="container-fluid text-dark">
@@ -34,6 +41,13 @@
       </div>
     </div>
 
+    @if(session('success'))
+      <div class="alert alert-success alert-dismissible fade show shadow-sm" role="alert">
+        <i class="fas fa-check-circle mr-2"></i> {{ session('success') }}
+        <button type="button" class="close" data-dismiss="alert" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+      </div>
+    @endif
+
     @if(session('error'))
       <div class="alert alert-danger alert-dismissible fade show shadow-sm" role="alert">
         <i class="fas fa-exclamation-triangle mr-2"></i> {{ session('error') }}
@@ -41,11 +55,11 @@
       </div>
     @endif
 
-    @if($errors->any())
+    @if($errors->default->any())
       <div class="alert alert-danger alert-dismissible fade show shadow-sm" role="alert">
         <strong>Gagal menyimpan template:</strong>
         <ul class="mb-0 mt-1 pl-3">
-          @foreach($errors->all() as $err)
+          @foreach($errors->default->all() as $err)
             <li>{{ $err }}</li>
           @endforeach
         </ul>
@@ -147,6 +161,10 @@
 
             <div id="preset-docx-applied-note" class="mx-3 mb-2 px-3 py-2 bg-info text-white rounded shadow-sm d-none small font-weight-bold">
               <i class="fas fa-file-word mr-1"></i> <span id="preset-docx-applied-text"></span>
+            </div>
+
+            <div id="preset-placeholder-hint" class="mx-3 mb-2 px-3 py-2 bg-warning text-dark rounded shadow-sm d-none small font-weight-bold">
+              <i class="fas fa-exclamation-circle mr-1"></i> <span id="preset-placeholder-hint-text"></span>
             </div>
 
             @if($jenisPerizinan->template_word_path)
@@ -288,69 +306,101 @@
           </div>
         </div>
         <div class="modal-body p-4 bg-light">
+          @if($createdPresetKey && session('success'))
+            <div class="alert alert-success alert-dismissible fade show shadow-sm small mb-3" role="alert">
+              <i class="fas fa-check-circle mr-1"></i> {{ session('success') }} Klik <strong>Gunakan Layout Ini</strong> pada kartu yang ditandai hijau di bawah untuk langsung menerapkannya.
+              <button type="button" class="close" data-dismiss="alert" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+            </div>
+          @endif
+
           <!-- Form Upload Contoh Asli Dinas / Simpan Kanvas Jadi Preset -->
-          <div id="upload-preset-panel" class="card border-success shadow-sm mb-4 d-none">
+          <div id="upload-preset-panel" class="card border-success shadow-sm mb-4 {{ $openPresetUpload ? '' : 'd-none' }}">
             <div class="card-header bg-success text-white py-2 d-flex justify-content-between align-items-center">
               <span class="font-weight-bold small"><i class="fas fa-university mr-1"></i> Tambah Preset Contoh Asli Dinas</span>
               <button type="button" class="close text-white" onclick="TemplateEditor.toggleUploadPresetPanel()"><span>&times;</span></button>
             </div>
-            <form action="{{ route('super_admin.jenis_perizinan.presets.store', $jenisPerizinan) }}" method="POST" enctype="multipart/form-data" onsubmit="return TemplateEditor.preparePresetForm()">
+            <form id="preset-upload-form" action="{{ route('super_admin.jenis_perizinan.presets.store', $jenisPerizinan) }}" method="POST" enctype="multipart/form-data" onsubmit="return TemplateEditor.preparePresetForm()">
               @csrf
               <input type="hidden" name="canvas_html" id="preset-canvas-html">
               <div class="card-body">
+                @if(session('preset_error'))
+                  <div class="alert alert-danger small py-2 px-3 mb-3">
+                    <i class="fas fa-exclamation-triangle mr-1"></i> {{ session('preset_error') }}
+                  </div>
+                @endif
+
+                @if($errors->preset->any())
+                  <div class="alert alert-danger small py-2 px-3 mb-3">
+                    <strong>Gagal mengunggah preset:</strong>
+                    <ul class="mb-0 mt-1 pl-3">
+                      @foreach($errors->preset->all() as $presetErr)
+                        <li>{{ $presetErr }}</li>
+                      @endforeach
+                    </ul>
+                  </div>
+                @endif
+
+                @php
+                  $presetOldSource = $hasPresetFormErrors ? old('source_type', 'upload') : 'upload';
+                  $presetOldPaper = strtoupper($hasPresetFormErrors ? old('paper_size', $selectedPaper) : $selectedPaper);
+                  $presetOldOrient = strtolower($hasPresetFormErrors ? old('orientation', $selectedOrient) : $selectedOrient);
+                  $presetOldBorder = $hasPresetFormErrors ? old('use_border') == '1' : $selectedUseBorder;
+                  $presetOldBorderType = $hasPresetFormErrors ? old('border_type', $selectedBorderType ?: 'default') : ($selectedBorderType ?: 'default');
+                @endphp
+
                 <div class="row">
                   <div class="col-md-4 form-group">
                     <label class="small font-weight-bold text-muted text-uppercase">Sumber Layout <span class="text-danger">*</span></label>
                     <select name="source_type" id="preset-source-type" class="form-control form-control-sm" onchange="TemplateEditor.onPresetSourceChange()">
-                      <option value="upload" selected>Upload File Asli Dinas (.docx / .html)</option>
-                      <option value="canvas">Simpan Desain Kanvas Editor Saat Ini</option>
+                      <option value="upload" {{ $presetOldSource === 'upload' ? 'selected' : '' }}>Upload File Asli Dinas (.docx / .html)</option>
+                      <option value="canvas" {{ $presetOldSource === 'canvas' ? 'selected' : '' }}>Simpan Desain Kanvas Editor Saat Ini</option>
                     </select>
                   </div>
                   <div class="col-md-4 form-group">
                     <label class="small font-weight-bold text-muted text-uppercase">Nama Preset <span class="text-danger">*</span></label>
-                    <input type="text" name="name" class="form-control form-control-sm" required placeholder="Cth: Format Asli Her-Registrasi PAUD Garut">
+                    <input type="text" name="name" value="{{ $hasPresetFormErrors ? old('name') : '' }}" class="form-control form-control-sm" required placeholder="Cth: Format Asli Her-Registrasi PAUD Garut">
                   </div>
                   <div class="col-md-4 form-group">
                     <label class="small font-weight-bold text-muted text-uppercase">Keterangan Singkat</label>
-                    <input type="text" name="description" class="form-control form-control-sm" placeholder="Opsional (cth: Resmi Disdik F4 Landscape)">
+                    <input type="text" name="description" value="{{ $hasPresetFormErrors ? old('description') : '' }}" class="form-control form-control-sm" placeholder="Opsional (cth: Resmi Disdik F4 Landscape)">
                   </div>
                 </div>
 
                 <div class="row align-items-end">
-                  <div class="col-md-5 form-group mb-md-0" id="preset-file-wrapper">
+                  <div class="col-md-5 form-group mb-md-0" id="preset-file-wrapper" style="{{ $presetOldSource === 'canvas' ? 'display: none;' : '' }}">
                     <label class="small font-weight-bold text-muted text-uppercase">File Contoh Asli (.docx / .html) <span class="text-danger">*</span></label>
-                    <input type="file" name="preset_file" id="preset-file-input" class="form-control-file border rounded p-1 bg-light" accept=".docx,.html,.htm" required>
-                    <small class="text-muted d-block mt-1">File <code>.docx</code> otomatis diekstrak ke editor dan disimpan untuk Export Word.</small>
+                    <input type="file" name="preset_file" id="preset-file-input" class="form-control-file border rounded p-1 bg-light" accept=".docx,.html,.htm" {{ $presetOldSource === 'upload' ? 'required' : '' }}>
+                    <small class="text-muted d-block mt-1">Mendukung <code>.docx</code> MS Word (termasuk tabel &amp; TextBox) dan <code>.html</code>, maks. 5 MB.</small>
                   </div>
                   <div class="col-md-2 form-group mb-md-0">
                     <label class="small font-weight-bold text-muted text-uppercase">Ukuran Kertas</label>
                     <select name="paper_size" id="preset-paper-size" class="form-control form-control-sm">
-                      <option value="F4" selected>F4 / Folio</option>
-                      <option value="A4">A4</option>
+                      <option value="F4" {{ $presetOldPaper === 'F4' ? 'selected' : '' }}>F4 / Folio</option>
+                      <option value="A4" {{ $presetOldPaper === 'A4' ? 'selected' : '' }}>A4</option>
                     </select>
                   </div>
                   <div class="col-md-2 form-group mb-md-0">
                     <label class="small font-weight-bold text-muted text-uppercase">Orientasi</label>
                     <select name="orientation" id="preset-orientation" class="form-control form-control-sm">
-                      <option value="portrait">Portrait</option>
-                      <option value="landscape">Landscape</option>
+                      <option value="portrait" {{ $presetOldOrient === 'portrait' ? 'selected' : '' }}>Portrait</option>
+                      <option value="landscape" {{ $presetOldOrient === 'landscape' ? 'selected' : '' }}>Landscape</option>
                     </select>
                   </div>
                   <div class="col-md-3 form-group mb-md-0">
                     <div class="custom-control custom-checkbox mb-2">
-                      <input type="checkbox" class="custom-control-input" id="preset-use-border" name="use_border" value="1">
+                      <input type="checkbox" class="custom-control-input" id="preset-use-border" name="use_border" value="1" {{ $presetOldBorder ? 'checked' : '' }}>
                       <label class="custom-control-label small font-weight-bold text-dark" for="preset-use-border">Pakai Bingkai</label>
                     </div>
-                    <select name="border_type" class="form-control form-control-sm">
-                      <option value="default">Bingkai Utama</option>
-                      <option value="paud">Bingkai PAUD</option>
-                      <option value="lkp">Bingkai LKP/PKBM</option>
+                    <select name="border_type" id="preset-border-type" class="form-control form-control-sm">
+                      <option value="default" {{ $presetOldBorderType === 'default' ? 'selected' : '' }}>Bingkai Utama</option>
+                      <option value="paud" {{ $presetOldBorderType === 'paud' ? 'selected' : '' }}>Bingkai PAUD</option>
+                      <option value="lkp" {{ in_array($presetOldBorderType, ['lkp', 'pkbm'], true) ? 'selected' : '' }}>Bingkai LKP/PKBM</option>
                     </select>
                   </div>
                 </div>
               </div>
               <div class="card-footer bg-white text-right py-2">
-                <button type="submit" class="btn btn-success btn-sm font-weight-bold px-4 shadow-sm">
+                <button type="submit" id="btn-submit-preset" class="btn btn-success btn-sm font-weight-bold px-4 shadow-sm">
                   <i class="fas fa-save mr-1"></i> Simpan ke Preset Dinas
                 </button>
               </div>
@@ -369,7 +419,7 @@
             <div class="row mb-3">
               @foreach($customPresets as $key => $preset)
                 <div class="col-md-4 mb-4">
-                  <div class="card h-100 border border-success shadow-sm">
+                  <div class="card h-100 border {{ $createdPresetKey === $key ? 'border-success shadow' : 'border-success shadow-sm' }}" style="{{ $createdPresetKey === $key ? 'box-shadow: 0 0 0 3px rgba(40,167,69,0.25) !important;' : '' }}">
                     <div class="card-body p-0 cursor-pointer btn-apply-preset" data-preset-key="{{ $key }}" onclick="TemplateEditor.applyPreset('{{ $key }}')" style="cursor: pointer;">
                       <div class="bg-white p-3 border-bottom overflow-hidden d-flex flex-column justify-content-center align-items-center position-relative"
                         style="height: 150px; background-color: #f4fbf6 !important;">
@@ -393,13 +443,13 @@
                     </div>
                     <div class="card-footer bg-white border-top d-flex justify-content-between align-items-center py-2 px-3">
                       <button type="button" class="btn btn-success btn-sm font-weight-bold flex-grow-1 mr-2" onclick="TemplateEditor.applyPreset('{{ $key }}')">
-                        <i class="fas fa-check mr-1"></i> Gunakan Layout Ini
+                        <i class="fas fa-check mr-1"></i> Gunakan Layout
                       </button>
                       <form action="{{ route('super_admin.jenis_perizinan.presets.destroy', [$jenisPerizinan, $preset['id']]) }}" method="POST"
-                        onsubmit="return confirm('Hapus preset asli dinas ini dari galeri?')">
+                        onsubmit="return confirm('Hapus preset asli dinas &quot;{{ addslashes($preset['name'] ?? 'Preset ini') }}&quot; secara permanen?')">
                         @csrf @method('DELETE')
-                        <button type="submit" class="btn btn-outline-danger btn-sm" title="Hapus Preset">
-                          <i class="fas fa-trash"></i>
+                        <button type="submit" class="btn btn-outline-danger btn-sm font-weight-bold" title="Hapus Preset Asli Dinas">
+                          <i class="fas fa-trash mr-1"></i> Hapus
                         </button>
                       </form>
                     </div>
@@ -408,10 +458,17 @@
               @endforeach
             </div>
             <hr class="my-3">
+          @else
+            <div class="alert alert-light border small text-muted mb-3 d-flex align-items-center justify-content-between flex-wrap" style="gap: 8px;">
+              <span>
+                <i class="fas fa-info-circle text-info mr-1"></i>
+                Belum ada <strong>Preset Asli Milik Dinas</strong>. Klik <strong>Upload Contoh Asli Dinas</strong> di atas — preset yang Anda unggah dapat dipakai ulang dan <strong>dihapus</strong> kapan saja (sedangkan preset bawaan sistem tidak dapat dihapus).
+              </span>
+            </div>
           @endif
 
           <h6 class="font-weight-bold text-muted text-uppercase small mb-3">
-            <i class="fas fa-layer-group mr-1"></i> Preset Bawaan Sistem
+            <i class="fas fa-lock mr-1"></i> Preset Bawaan Sistem <span class="font-weight-normal text-lowercase">(permanen, tidak dapat dihapus)</span>
           </h6>
           <div class="row">
             @foreach($systemPresets as $key => $preset)
@@ -419,8 +476,9 @@
                 <div class="card h-100 border-0 shadow-sm transition-all cursor-pointer btn-apply-preset" data-preset-key="{{ $key }}" onclick="TemplateEditor.applyPreset('{{ $key }}')"
                   style="cursor: pointer;">
                   <div class="card-body p-0">
-                    <div class="bg-white p-3 border-bottom overflow-hidden d-flex justify-content-center align-items-center"
+                    <div class="bg-white p-3 border-bottom overflow-hidden d-flex justify-content-center align-items-center position-relative"
                       style="height: 150px; background-color: #f8f9fa !important;">
+                      <span class="badge badge-secondary position-absolute" style="top: 10px; left: 10px;"><i class="fas fa-lock mr-1"></i> Bawaan Sistem</span>
                       <i class="fas {{ ($preset['orientation'] ?? 'portrait') == 'landscape' ? 'fa-file-invoice' : 'fa-file-alt' }} fa-4x text-{{ ($preset['use_border'] ?? false) ? 'warning' : 'primary' }} opacity-50"></i>
                     </div>
                     <div class="p-3">
@@ -562,7 +620,8 @@
         watermarkEnabled: @json($watermarkEnabled),
         previewUrl: @json(route('super_admin.jenis_perizinan.template.preview', $jenisPerizinan)),
         csrfToken: @json(csrf_token()),
-        framePaths: @json($framePaths)
+        framePaths: @json($framePaths),
+        autoOpenPresetModal: @json($openPresetModal)
       };
     </script>
     <script src="{{ asset('js/template-editor.js') }}?v={{ filemtime(public_path('js/template-editor.js')) }}"></script>

@@ -4,7 +4,8 @@ const TemplateEditor = (function () {
     let previewScale = 0.72;
 
     function init(setupConfig) {
-        config = setupConfig || window.TemplateEditorConfig || {};
+        const isPlainConfig = setupConfig && typeof setupConfig === 'object' && !(typeof Event !== 'undefined' && setupConfig instanceof Event);
+        config = isPlainConfig ? setupConfig : (window.TemplateEditorConfig || {});
 
         if (typeof $ !== 'undefined') {
             $('body').addClass('sidebar-collapse');
@@ -15,6 +16,10 @@ const TemplateEditor = (function () {
         initDefaultFrame();
         bindEvents();
         initTinyMCE();
+
+        if (config.autoOpenPresetModal && typeof $ !== 'undefined') {
+            $('#presetModal').modal('show');
+        }
     }
 
     function initTinyMCE() {
@@ -145,6 +150,11 @@ const TemplateEditor = (function () {
                 if (this.files && this.files.length > 0 && badge) {
                     badge.textContent = 'Terpilih: ' + this.files[0].name;
                     badge.classList.remove('d-none');
+                    // File manual mengambil alih preset_word_id agar tidak bentrok
+                    const presetWordInput = document.getElementById('preset-word-id-input');
+                    const presetDocxNote = document.getElementById('preset-docx-applied-note');
+                    if (presetWordInput) presetWordInput.value = '';
+                    if (presetDocxNote) presetDocxNote.classList.add('d-none');
                 }
             });
         }
@@ -216,28 +226,40 @@ const TemplateEditor = (function () {
     }
 
     function changeFrame(type) {
+        const normalizedType = type === 'pkbm' ? 'lkp' : (type || 'default');
         const overlay = document.getElementById('frame-overlay');
         const borderTypeInput = document.getElementById('border-type-input');
+        const framePaths = (config && config.framePaths) || (window.TemplateEditorConfig && window.TemplateEditorConfig.framePaths) || {};
+        const frameUrl = framePaths[normalizedType] || framePaths['default'] || '';
 
-        if (overlay && config.framePaths && config.framePaths[type]) {
-            overlay.style.backgroundImage = `url('${config.framePaths[type]}')`;
-            if (borderTypeInput) borderTypeInput.value = type;
-
-            ['default', 'paud', 'lkp'].forEach(t => {
-                const btn = document.getElementById(`btn-frame-${t}`);
-                if (btn) {
-                    if (t === type) {
-                        if (t === 'default') btn.className = 'btn btn-secondary font-weight-bold active btn-change-frame';
-                        if (t === 'paud') btn.className = 'btn btn-primary font-weight-bold active btn-change-frame';
-                        if (t === 'lkp') btn.className = 'btn btn-info font-weight-bold active btn-change-frame';
-                    } else {
-                        if (t === 'default') btn.className = 'btn btn-outline-secondary font-weight-bold btn-change-frame';
-                        if (t === 'paud') btn.className = 'btn btn-outline-primary font-weight-bold btn-change-frame';
-                        if (t === 'lkp') btn.className = 'btn btn-outline-info font-weight-bold btn-change-frame';
-                    }
-                }
-            });
+        if (borderTypeInput) {
+            borderTypeInput.value = normalizedType;
         }
+
+        if (overlay) {
+            if (frameUrl) {
+                overlay.style.backgroundImage = `url('${frameUrl}')`;
+                overlay.style.border = 'none';
+            } else {
+                overlay.style.backgroundImage = 'none';
+                overlay.style.border = '12px double #d4af37';
+            }
+        }
+
+        ['default', 'paud', 'lkp'].forEach(t => {
+            const btn = document.getElementById(`btn-frame-${t}`);
+            if (btn) {
+                if (t === normalizedType) {
+                    if (t === 'default') btn.className = 'btn btn-secondary font-weight-bold active btn-change-frame';
+                    if (t === 'paud') btn.className = 'btn btn-primary font-weight-bold active btn-change-frame';
+                    if (t === 'lkp') btn.className = 'btn btn-info font-weight-bold active btn-change-frame';
+                } else {
+                    if (t === 'default') btn.className = 'btn btn-outline-secondary font-weight-bold btn-change-frame';
+                    if (t === 'paud') btn.className = 'btn btn-outline-primary font-weight-bold btn-change-frame';
+                    if (t === 'lkp') btn.className = 'btn btn-outline-info font-weight-bold btn-change-frame';
+                }
+            }
+        });
     }
 
     function initDefaultFrame() {
@@ -267,14 +289,17 @@ const TemplateEditor = (function () {
             return;
         }
 
-        if (!editorInstance) {
-            alert('Editor TinyMCE belum siap atau gagal dimuat. Silakan refresh halaman.');
-            return;
-        }
-
         if (confirm(`Apakah Anda yakin ingin mengganti desain saat ini dengan preset "${preset.name}"? Semua teks manual yang belum disimpan akan terganti.`)) {
             try {
-                editorInstance.setContent(processVariablesForView(preset.html));
+                const renderedPresetHtml = processVariablesForView(preset.html);
+                if (editorInstance) {
+                    editorInstance.setContent(renderedPresetHtml);
+                } else {
+                    const canvasEl = document.getElementById('editor-canvas');
+                    if (canvasEl) {
+                        canvasEl.innerHTML = renderedPresetHtml;
+                    }
+                }
 
                 const sizeSelector = document.getElementById('paper-size-selector');
                 const orientationSelector = document.getElementById('paper-orientation');
@@ -303,6 +328,20 @@ const TemplateEditor = (function () {
                 } else {
                     if (presetWordInput) presetWordInput.value = '';
                     if (presetDocxNote) presetDocxNote.classList.add('d-none');
+                }
+
+                // Cek placeholder wajib agar admin tahu jika file asli Word belum memuat token [NOMOR_SURAT] dkk.
+                const placeholderHint = document.getElementById('preset-placeholder-hint');
+                const placeholderHintText = document.getElementById('preset-placeholder-hint-text');
+                if (placeholderHint && placeholderHintText) {
+                    const rawPresetHtml = preset.html || '';
+                    const missing = ['[NOMOR_SURAT]', '[TANGGAL_TERBIT]', '[PIMPINAN_NAMA]'].filter(tok => !rawPresetHtml.includes(tok));
+                    if (missing.length > 0) {
+                        placeholderHintText.textContent = 'Info: Preset ini belum memuat variabel wajib ' + missing.join(', ') + '. Sisipkan lewat Panel Data Otomatis di bawah sebelum klik Simpan.';
+                        placeholderHint.classList.remove('d-none');
+                    } else {
+                        placeholderHint.classList.add('d-none');
+                    }
                 }
 
                 if (typeof $ !== 'undefined') {
@@ -481,14 +520,17 @@ const TemplateEditor = (function () {
             const curPaper = (document.getElementById('paper-size-input')?.value || 'F4').toUpperCase();
             const curOrient = (document.getElementById('orientation-input')?.value || 'portrait').toLowerCase();
             const curBorder = document.getElementById('use-border-input')?.value === '1';
+            const curBorderType = document.getElementById('border-type-input')?.value || 'default';
 
             const pPaper = document.getElementById('preset-paper-size');
             const pOrient = document.getElementById('preset-orientation');
             const pBorder = document.getElementById('preset-use-border');
+            const pBorderType = document.getElementById('preset-border-type');
 
             if (pPaper) pPaper.value = curPaper;
             if (pOrient) pOrient.value = curOrient;
             if (pBorder) pBorder.checked = curBorder;
+            if (pBorderType) pBorderType.value = curBorderType === 'pkbm' ? 'lkp' : curBorderType;
         }
     }
 
@@ -514,11 +556,17 @@ const TemplateEditor = (function () {
         if (canvasInput && source === 'canvas') {
             canvasInput.value = getCurrentTemplateHtml();
         }
+        const submitBtn = document.getElementById('btn-submit-preset');
+        if (submitBtn) {
+            submitBtn.disabled = true;
+            submitBtn.innerHTML = '<i class="fas fa-spinner fa-spin mr-1"></i> Memproses...';
+        }
         return true;
     }
 
     return {
         init: init,
+        changeFrame: changeFrame,
         openPresetModal: openPresetModal,
         applyPreset: applyPreset,
         toggleUploadPresetPanel: toggleUploadPresetPanel,
@@ -530,7 +578,9 @@ const TemplateEditor = (function () {
 })();
 
 if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', TemplateEditor.init);
+    document.addEventListener('DOMContentLoaded', function () {
+        TemplateEditor.init();
+    });
 } else {
     TemplateEditor.init();
 }

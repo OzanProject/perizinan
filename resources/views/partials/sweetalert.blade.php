@@ -6,7 +6,7 @@
         Swal.fire({
           icon: 'success',
           title: 'Berhasil',
-          text: "{{ session('success') }}",
+          text: @json(session('success')),
           timer: 3000,
           showConfirmButton: false
         });
@@ -16,7 +16,7 @@
         Swal.fire({
           icon: 'error',
           title: 'Gagal',
-          text: "{{ session('error') }}",
+          text: @json(session('error')),
         });
       @endif
 
@@ -24,7 +24,7 @@
         Swal.fire({
           icon: 'info',
           title: 'Informasi',
-          text: "{{ session('info') }}",
+          text: @json(session('info')),
         });
       @endif
 
@@ -32,7 +32,7 @@
         Swal.fire({
           icon: 'warning',
           title: 'Peringatan',
-          text: "{{ session('warning') }}",
+          text: @json(session('warning')),
         });
       @endif
       });

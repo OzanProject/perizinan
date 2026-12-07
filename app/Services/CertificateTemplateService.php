@@ -42,22 +42,213 @@ class CertificateTemplateService
 
     /**
      * Ekstrak konten HTML bersih dari file contoh .docx milik Dinas.
+     * Memverifikasi struktur arsip Word, mencoba PhpWord HTML Writer terlebih dahulu,
+     * dan otomatis fallback ke pembacaan XML word/document.xml untuk dokumen Word kompleks
+     * (mis. yang berisi TextBox, bingkai VML, atau skema Office 365).
      */
     public static function extractHtmlFromDocx(string $docxPath): string
     {
-        $phpWord = IOFactory::load($docxPath);
-        $writer = new PhpWordHtmlWriter($phpWord);
-        $rawHtml = $writer->getContent();
+        $zip = new \ZipArchive();
+        if ($zip->open($docxPath) !== true) {
+            throw new \RuntimeException('File .docx tidak dapat dibuka atau rusak.');
+        }
 
-        $body = self::extractBodyHtml($rawHtml);
+        $hasDocumentXml = $zip->locateName('word/document.xml') !== false;
+        $documentXml = $hasDocumentXml ? $zip->getFromName('word/document.xml') : false;
+        $zip->close();
+
+        if (!$hasDocumentXml || !is_string($documentXml) || trim($documentXml) === '') {
+            throw new \RuntimeException('File bukan dokumen Word (.docx) yang valid (word/document.xml tidak ditemukan).');
+        }
+
+        $body = '';
+
+        try {
+            $phpWord = IOFactory::load($docxPath);
+            $writer = new PhpWordHtmlWriter($phpWord);
+            $rawHtml = $writer->getContent();
+            $body = self::extractBodyHtml($rawHtml);
+            $body = preg_replace('/<!--.*?-->/s', '', $body) ?? $body;
+        } catch (\Throwable) {
+            $body = '';
+        }
+
+        // Fallback ke parser XML langsung bila PhpWord gagal atau menghasilkan teks kosong
+        // (sering terjadi pada dokumen MS Word asli yang memakai TextBox / VML / shape).
+        if (trim(strip_tags($body)) === '') {
+            $body = self::extractHtmlFromWordXml($documentXml);
+        }
 
         // Konversi sintaks Word ${VAR} / ${DATA:KEY} menjadi placeholder editor web [VAR] / [DATA:KEY]
         $body = preg_replace('/\$\{([A-Z0-9_:]+)\}/', '[$1]', $body) ?? $body;
 
-        // Hapus komentar HTML dari generator PhpWord
-        $body = preg_replace('/<!--.*?-->/s', '', $body) ?? $body;
-
         return trim($body);
+    }
+
+    /**
+     * Fallback parser ringan langsung dari word/document.xml (termasuk tabel & TextBox).
+     */
+    private static function extractHtmlFromWordXml(string $xmlString): string
+    {
+        $dom = new \DOMDocument();
+        $prevUseErrors = libxml_use_internal_errors(true);
+        $loaded = $dom->loadXML($xmlString);
+        libxml_clear_errors();
+        libxml_use_internal_errors($prevUseErrors);
+
+        if (!$loaded) {
+            return '';
+        }
+
+        $xpath = new \DOMXPath($dom);
+        $xpath->registerNamespace('w', 'http://schemas.openxmlformats.org/wordprocessingml/2006/main');
+
+        $bodyNode = $xpath->query('/w:document/w:body')->item(0);
+        if (!$bodyNode instanceof \DOMElement) {
+            return '';
+        }
+
+        $htmlParts = [];
+        foreach ($bodyNode->childNodes as $child) {
+            if (!$child instanceof \DOMElement) {
+                continue;
+            }
+            if ($child->localName === 'tbl') {
+                $htmlParts[] = self::renderWordTableNode($xpath, $child);
+            } elseif ($child->localName === 'p') {
+                $rendered = self::renderWordParagraphNode($xpath, $child, true);
+                if ($rendered !== '') {
+                    $htmlParts[] = $rendered;
+                }
+            }
+        }
+
+        return implode("\n", array_filter($htmlParts));
+    }
+
+    private static function renderWordTableNode(\DOMXPath $xpath, \DOMElement $tbl): string
+    {
+        $rowsHtml = [];
+        foreach ($xpath->query('./w:tr', $tbl) as $tr) {
+            if (!$tr instanceof \DOMElement) {
+                continue;
+            }
+            $cellsHtml = [];
+            foreach ($xpath->query('./w:tc', $tr) as $tc) {
+                if (!$tc instanceof \DOMElement) {
+                    continue;
+                }
+                $cellParts = [];
+                foreach ($xpath->query('./w:p', $tc) as $p) {
+                    if ($p instanceof \DOMElement) {
+                        $text = self::renderWordRuns($xpath, $p);
+                        if ($text !== '') {
+                            $cellParts[] = $text;
+                        }
+                    }
+                }
+                $cellsHtml[] = '<td style="vertical-align: top; padding: 3px;">' . implode('<br>', $cellParts) . '</td>';
+            }
+            if ($cellsHtml !== []) {
+                $rowsHtml[] = '<tr>' . implode('', $cellsHtml) . '</tr>';
+            }
+        }
+
+        if ($rowsHtml === []) {
+            return '';
+        }
+
+        return '<table style="width: 100%; border-collapse: collapse; margin-bottom: 10px;"><tbody>'
+            . implode('', $rowsHtml)
+            . '</tbody></table>';
+    }
+
+    private static function renderWordParagraphNode(\DOMXPath $xpath, \DOMElement $p, bool $includeTextBoxes = false): string
+    {
+        $parts = [];
+
+        $directText = self::renderWordRuns($xpath, $p);
+        if ($directText !== '') {
+            $jcNode = $xpath->query('./w:pPr/w:jc', $p)->item(0);
+            $align = '';
+            if ($jcNode instanceof \DOMElement) {
+                $val = strtolower((string) $jcNode->getAttributeNS('http://schemas.openxmlformats.org/wordprocessingml/2006/main', 'val'));
+                $alignMap = ['center' => 'center', 'right' => 'right', 'both' => 'justify', 'left' => 'left'];
+                if (isset($alignMap[$val])) {
+                    $align = ' style="text-align: ' . $alignMap[$val] . ';"';
+                }
+            }
+            $parts[] = '<p' . $align . '>' . $directText . '</p>';
+        }
+
+        // Ekstrak isi di dalam TextBox (w:txbxContent) jika ada di dalam paragraf ini
+        if ($includeTextBoxes) {
+            foreach ($xpath->query('.//w:txbxContent', $p) as $txbx) {
+                if (!$txbx instanceof \DOMElement) {
+                    continue;
+                }
+                foreach ($txbx->childNodes as $sub) {
+                    if (!$sub instanceof \DOMElement) {
+                        continue;
+                    }
+                    if ($sub->localName === 'tbl') {
+                        $tblHtml = self::renderWordTableNode($xpath, $sub);
+                        if ($tblHtml !== '') {
+                            $parts[] = $tblHtml;
+                        }
+                    } elseif ($sub->localName === 'p') {
+                        $subP = self::renderWordParagraphNode($xpath, $sub, false);
+                        if ($subP !== '') {
+                            $parts[] = $subP;
+                        }
+                    }
+                }
+            }
+        }
+
+        return implode("\n", $parts);
+    }
+
+    private static function renderWordRuns(\DOMXPath $xpath, \DOMElement $p): string
+    {
+        $out = '';
+        foreach ($xpath->query('./w:r | ./w:hyperlink/w:r', $p) as $run) {
+            if (!$run instanceof \DOMElement) {
+                continue;
+            }
+            $runText = '';
+            foreach ($run->childNodes as $node) {
+                if (!$node instanceof \DOMElement) {
+                    continue;
+                }
+                if ($node->localName === 't') {
+                    $runText .= htmlspecialchars($node->textContent, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+                } elseif ($node->localName === 'br') {
+                    $runText .= '<br>';
+                } elseif ($node->localName === 'tab') {
+                    $runText .= '&nbsp;&nbsp;&nbsp;&nbsp;';
+                }
+            }
+            if ($runText === '') {
+                continue;
+            }
+
+            $rPr = $xpath->query('./w:rPr', $run)->item(0);
+            if ($rPr instanceof \DOMElement) {
+                if ($xpath->query('./w:b[not(@w:val="0") and not(@w:val="false")]', $rPr)->length > 0) {
+                    $runText = '<strong>' . $runText . '</strong>';
+                }
+                if ($xpath->query('./w:i[not(@w:val="0") and not(@w:val="false")]', $rPr)->length > 0) {
+                    $runText = '<em>' . $runText . '</em>';
+                }
+                if ($xpath->query('./w:u[not(@w:val="none")]', $rPr)->length > 0) {
+                    $runText = '<u>' . $runText . '</u>';
+                }
+            }
+            $out .= $runText;
+        }
+
+        return trim($out);
     }
 
     /**

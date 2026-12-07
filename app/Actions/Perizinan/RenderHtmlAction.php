@@ -615,13 +615,21 @@ class RenderHtmlAction
         $borderType = $jenisPerizinan->border_type ?? null;
         $namaIzin   = strtolower($jenisPerizinan->nama ?? '');
 
+        $pkbmAsset = file_exists(public_path('images/bingkai-pkbm.jpg'))
+            ? 'images/bingkai-pkbm.jpg'
+            : ($dinas->watermark_border_img ?: null);
+        $paudAsset = $dinas->watermark_border_paud_img
+            ?: (file_exists(public_path('images/bingkai-paud.jpg')) ? 'images/bingkai-paud.jpg' : ($dinas->watermark_border_img ?: null));
+        $defaultAsset = $dinas->watermark_border_img
+            ?: (file_exists(public_path('images/default-border.png')) ? 'images/default-border.png' : null);
+
         $borderPath = match (true) {
-            $borderType === 'paud' => $dinas->watermark_border_paud_img ?: 'images/bingkai-paud.jpg',
-            in_array($borderType, ['lkp', 'pkbm']) => 'images/bingkai-pkbm.jpg',
-            $borderType === 'default' => $dinas->watermark_border_img ?: 'images/default-border.png',
-            str_contains($namaIzin, 'paud') || str_contains($namaIzin, 'tk') => $dinas->watermark_border_paud_img ?: 'images/bingkai-paud.jpg',
-            str_contains($namaIzin, 'pkbm') => 'images/bingkai-pkbm.jpg',
-            default => $dinas->watermark_border_img ?: null,
+            $borderType === 'paud' => $paudAsset,
+            in_array($borderType, ['lkp', 'pkbm']) => $pkbmAsset,
+            $borderType === 'default' => $defaultAsset,
+            str_contains($namaIzin, 'paud') || str_contains($namaIzin, 'tk') => $paudAsset,
+            str_contains($namaIzin, 'pkbm') || str_contains($namaIzin, 'lkp') => $pkbmAsset,
+            default => $defaultAsset,
         };
 
         $borderSrc = $this->imageToBase64($borderPath);

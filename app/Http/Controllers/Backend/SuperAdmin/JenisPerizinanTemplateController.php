@@ -208,7 +208,7 @@ class JenisPerizinanTemplateController extends Controller
         $dinas = Auth::user()->dinas;
         abort_if(!$dinas, 403, 'Data Dinas tidak ditemukan.');
 
-        $validated = $request->validate([
+        $validated = $request->validateWithBag('preset', [
             'source_type' => ['required', 'in:upload,canvas'],
             'name' => ['required', 'string', 'max:150'],
             'description' => ['nullable', 'string', 'max:255'],
@@ -216,12 +216,12 @@ class JenisPerizinanTemplateController extends Controller
             'orientation' => ['required', 'in:portrait,landscape'],
             'use_border' => ['nullable'],
             'border_type' => ['nullable', 'in:default,paud,lkp,pkbm'],
-            'preset_file' => ['required_if:source_type,upload', 'nullable', 'file', 'mimes:docx,html,htm', 'max:5120'],
+            'preset_file' => ['required_if:source_type,upload', 'nullable', 'file', 'extensions:docx,html,htm', 'max:5120'],
             'canvas_html' => ['required_if:source_type,canvas', 'nullable', 'string'],
         ], [
             'name.required' => 'Nama preset wajib diisi.',
             'preset_file.required_if' => 'Pilih file contoh (.docx atau .html) milik Dinas.',
-            'preset_file.mimes' => 'File preset harus berformat .docx, .html, atau .htm.',
+            'preset_file.extensions' => 'File preset harus berformat .docx, .html, atau .htm.',
             'preset_file.max' => 'Ukuran file preset maksimal 5 MB.',
         ]);
 
@@ -251,10 +251,13 @@ class JenisPerizinanTemplateController extends Controller
                 if ($wordPath) {
                     Storage::disk('public')->delete($wordPath);
                 }
-                return back()->with('error', 'Konten preset kosong atau tidak dapat dibaca. Pastikan file berisi teks/tabel surat.');
+                return back()
+                    ->withInput()
+                    ->with('preset_error', 'Konten preset kosong atau tidak dapat dibaca. Pastikan file berisi teks/tabel surat.')
+                    ->with('open_preset_upload', true);
             }
 
-            TemplatePreset::create([
+            $preset = TemplatePreset::create([
                 'dinas_id' => $dinas->id,
                 'created_by' => Auth::id(),
                 'name' => trim($validated['name']),
@@ -270,12 +273,17 @@ class JenisPerizinanTemplateController extends Controller
 
             return redirect()
                 ->route('super_admin.jenis_perizinan.template', $jenisPerizinan)
-                ->with('success', 'Preset "' . trim($validated['name']) . '" berhasil disimpan ke galeri Layout Dinas.');
+                ->with('success', 'Preset "' . trim($validated['name']) . '" berhasil disimpan ke galeri Layout Dinas.')
+                ->with('open_preset_modal', true)
+                ->with('created_preset_key', 'custom_' . $preset->id);
         } catch (\Throwable $e) {
             if ($wordPath) {
                 Storage::disk('public')->delete($wordPath);
             }
-            return back()->with('error', 'Gagal memproses file preset: ' . $e->getMessage());
+            return back()
+                ->withInput()
+                ->with('preset_error', 'Gagal memproses file preset: ' . $e->getMessage())
+                ->with('open_preset_upload', true);
         }
     }
 
@@ -293,7 +301,8 @@ class JenisPerizinanTemplateController extends Controller
 
         return redirect()
             ->route('super_admin.jenis_perizinan.template', $jenisPerizinan)
-            ->with('success', 'Preset "' . $name . '" berhasil dihapus dari daftar layout.');
+            ->with('success', 'Preset "' . $name . '" berhasil dihapus dari daftar layout.')
+            ->with('open_preset_modal', true);
     }
 
     private function resolveFramePaths(Dinas $dinas, ?string $frameUrl): array
