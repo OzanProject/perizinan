@@ -5,442 +5,522 @@
 @endif
 @if(!empty($setting->meta_description))
     @section('meta_description', $setting->meta_description)
+@elseif(!empty($setting->hero_subtitle))
+    @section('meta_description', \Illuminate\Support\Str::limit(strip_tags($setting->hero_subtitle), 155))
 @endif
 @if(!empty($setting->meta_keywords))
     @section('meta_keywords', $setting->meta_keywords)
 @endif
 
+@php
+    $authUser = auth()->user();
+    $isAdminLembaga = $authUser && $authUser->hasRole('admin_lembaga');
+    $isStaffDinas = $authUser && $authUser->hasAnyRole(['super_admin', 'bidang_dikmas', 'bidang_paud']);
+
+    $socialLinks = array_values(array_filter([
+        $setting->social_facebook ?? null,
+        $setting->social_instagram ?? null,
+        $setting->social_twitter ?? null,
+        $setting->social_youtube ?? null,
+    ]));
+
+    $orgSchema = array_filter([
+        '@type' => 'GovernmentOrganization',
+        'name' => $dinas->nama ?? 'Dinas Pendidikan',
+        'url' => url('/'),
+        'logo' => !empty($dinas->logo) ? asset('storage/' . $dinas->logo) : null,
+        'email' => (!empty($setting->contact_email) && filter_var($setting->contact_email, FILTER_VALIDATE_EMAIL)) ? $setting->contact_email : null,
+        'telephone' => !empty($setting->contact_phone) && strtoupper((string) $setting->contact_phone) !== '1-800-PKBM-LICENSE' ? $setting->contact_phone : null,
+        'address' => !empty($setting->contact_address) ? [
+            '@type' => 'PostalAddress',
+            'streetAddress' => $setting->contact_address,
+            'addressLocality' => $dinas->kabupaten ?? null,
+            'addressCountry' => 'ID',
+        ] : null,
+        'sameAs' => !empty($socialLinks) ? $socialLinks : null,
+    ]);
+
+    $webSiteSchema = [
+        '@type' => 'WebSite',
+        'name' => $dinas->app_name ?? $dinas->nama ?? 'Portal Perizinan',
+        'url' => url('/'),
+        'inLanguage' => 'id-ID',
+        'potentialAction' => [
+            '@type' => 'SearchAction',
+            'target' => route('landing.track') . '?q={search_term_string}',
+            'query-input' => 'required name=search_term_string',
+        ],
+    ];
+
+    $graph = [$orgSchema, $webSiteSchema];
+
+    if ($featuredFaqs->isNotEmpty()) {
+        $graph[] = [
+            '@type' => 'FAQPage',
+            'mainEntity' => $featuredFaqs->map(fn ($f) => [
+                '@type' => 'Question',
+                'name' => $f['question'],
+                'acceptedAnswer' => [
+                    '@type' => 'Answer',
+                    'text' => $f['answer'],
+                ],
+            ])->values()->all(),
+        ];
+    }
+
+    $structuredData = [
+        '@context' => 'https://schema.org',
+        '@graph' => $graph,
+    ];
+
+    $iconMap = [
+        'PKBM' => 'school',
+        'PAUD' => 'child_care',
+        'TK' => 'child_care',
+        'KB' => 'child_care',
+        'TPA' => 'child_friendly',
+        'SPS' => 'diversity_3',
+        'LKP' => 'workspace_premium',
+        'SKB' => 'account_balance',
+        'RA' => 'menu_book',
+    ];
+@endphp
+
+@push('head')
+    <script type="application/ld+json">{!! json_encode($structuredData, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG) !!}</script>
+@endpush
+
 @section('content')
-    <!-- Hero Section -->
+    {{-- Hero Section --}}
     <section
-        class="px-6 md:px-20 py-8 md:py-16 lg:py-24 bg-gradient-to-b from-white to-background-light dark:from-slate-900 dark:to-background-dark relative overflow-hidden">
-        <div class="max-w-7xl mx-auto flex flex-col lg:flex-row gap-10 lg:gap-16 items-center">
-            <div class="flex flex-col gap-6 md:gap-8 flex-1 w-full">
-                <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-primary/10 text-primary text-[10px] md:text-xs font-bold uppercase tracking-wider w-fit"
-                    data-aos="fade-down" data-aos-delay="100">
-                    <span class="material-symbols-outlined text-sm">verified</span> Verified Educational Services
+        class="px-4 sm:px-6 lg:px-16 pt-6 pb-14 md:py-16 lg:py-20 bg-gradient-to-b from-white via-white to-slate-50 dark:from-slate-900 dark:via-slate-900 dark:to-background-dark relative overflow-hidden">
+        <div class="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
+            {{-- Left Column --}}
+            <div class="lg:col-span-7 flex flex-col gap-5 sm:gap-6">
+                <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-primary/10 text-primary text-[11px] sm:text-xs font-bold uppercase tracking-wider w-fit"
+                    data-aos="fade-down" data-aos-delay="50">
+                    <span class="material-symbols-outlined text-sm">verified</span>
+                    <span>Portal Resmi {{ $dinas->nama ?? 'Layanan Perizinan' }}</span>
                 </div>
-                <h1 class="text-slate-900 dark:text-slate-100 text-3xl md:text-5xl lg:text-7xl font-black leading-[1.1] tracking-tighter"
-                    data-aos="fade-up" data-aos-delay="200">
-                    {!! \App\Models\LandingPageSetting::sanitizeHeroTitle($setting->hero_title) !!}
+
+                <h1 class="text-slate-900 dark:text-slate-100 text-3xl sm:text-4xl md:text-5xl lg:text-6xl font-black leading-[1.12] tracking-tight"
+                    data-aos="fade-up" data-aos-delay="100">
+                    {!! \App\Models\LandingPageSetting::sanitizeHeroTitle($setting->hero_title) ?: 'Layanan Perizinan Digital Terpadu' !!}
                 </h1>
-                <p class="text-slate-600 dark:text-slate-400 text-base md:text-lg lg:text-xl leading-relaxed max-w-2xl"
-                    data-aos="fade-up" data-aos-delay="300">
-                    {{ $setting->hero_subtitle }}
+
+                <p class="text-slate-600 dark:text-slate-400 text-base sm:text-lg leading-relaxed max-w-2xl"
+                    data-aos="fade-up" data-aos-delay="150">
+                    {{ $setting->hero_subtitle ?? 'Kelola pengajuan, verifikasi, dan penerbitan izin operasional lembaga pendidikan secara cepat, transparan, dan terintegrasi.' }}
                 </p>
 
-                <div class="flex flex-col sm:flex-row gap-4 mt-4" data-aos="fade-up" data-aos-delay="400">
-                    <a href="{{ route('perizinan.jenis') }}"
-                        class="px-8 py-4 bg-primary text-white font-black rounded-2xl shadow-xl shadow-primary/25 hover:bg-primary/90 hover:-translate-y-1 transition-all text-center">
-                        Mulai Pengajuan
-                    </a>
+                {{-- Primary & Secondary CTA --}}
+                <div class="flex flex-col sm:flex-row gap-3 pt-1" data-aos="fade-up" data-aos-delay="200">
+                    @if($isAdminLembaga)
+                        <a href="{{ route('admin_lembaga.perizinan.create') }}"
+                            class="inline-flex items-center justify-center gap-2 px-7 py-3.5 sm:py-4 bg-primary text-white text-sm sm:text-base font-black rounded-2xl shadow-xl shadow-primary/25 hover:bg-primary/90 hover:-translate-y-0.5 transition-all">
+                            <span class="material-symbols-outlined text-xl">add_circle</span>
+                            Buat Pengajuan Izin
+                        </a>
+                    @elseif($isStaffDinas)
+                        <a href="{{ route('super_admin.dashboard') }}"
+                            class="inline-flex items-center justify-center gap-2 px-7 py-3.5 sm:py-4 bg-primary text-white text-sm sm:text-base font-black rounded-2xl shadow-xl shadow-primary/25 hover:bg-primary/90 hover:-translate-y-0.5 transition-all">
+                            <span class="material-symbols-outlined text-xl">dashboard</span>
+                            Buka Dashboard Dinas
+                        </a>
+                    @else
+                        <a href="{{ route('perizinan.jenis') }}"
+                            class="inline-flex items-center justify-center gap-2 px-7 py-3.5 sm:py-4 bg-primary text-white text-sm sm:text-base font-black rounded-2xl shadow-xl shadow-primary/25 hover:bg-primary/90 hover:-translate-y-0.5 transition-all">
+                            <span>Mulai Pengajuan</span>
+                            <span class="material-symbols-outlined text-xl">arrow_forward</span>
+                        </a>
+                    @endif
+
                     <a href="{{ route('landing.track') }}"
-                        class="px-8 py-4 bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-black rounded-2xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 transition-all text-center">
+                        class="inline-flex items-center justify-center gap-2 px-7 py-3.5 sm:py-4 bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-sm sm:text-base font-bold rounded-2xl border border-slate-200 dark:border-slate-700 hover:border-primary/50 hover:text-primary transition-all">
+                        <span class="material-symbols-outlined text-xl">manage_search</span>
                         Lacak Status
                     </a>
                 </div>
 
-                <div class="flex flex-col gap-4 mt-8" data-aos="fade-up" data-aos-delay="500">
-                    <p class="text-xs text-slate-400 uppercase font-black tracking-widest">Lembaga Terdaftar</p>
-                    <div class="marquee-container">
-                        <div class="marquee-content">
-                            {{-- Double the loop for seamless animation --}}
-                            @php $combinedLogos = $lembagaLogos->concat($lembagaLogos)->concat($lembagaLogos); @endphp
-                            @foreach($combinedLogos as $l)
-                                <div
-                                    class="flex items-center gap-3 bg-white dark:bg-slate-800 px-4 py-2 rounded-xl border border-slate-100 dark:border-slate-700 shadow-sm">
-                                    <div
-                                        class="size-8 rounded-full border border-slate-200 dark:border-slate-700 bg-slate-100 flex items-center justify-center overflow-hidden shrink-0">
-                                        <img class="w-full h-full object-cover" src="{{ asset('storage/' . $l->logo) }}"
-                                            alt="{{ $l->nama_lembaga }}">
+                {{-- Quick Track Search Bar (GET langsung ke /lacak-status?q=...) --}}
+                <form action="{{ route('landing.track') }}" method="GET"
+                    class="mt-2 max-w-xl w-full" data-aos="fade-up" data-aos-delay="250" role="search" aria-label="Lacak status pengajuan cepat">
+                    <label for="hero-quick-track" class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">
+                        Cek Progres Pengajuan Cepat
+                    </label>
+                    <div class="flex flex-col sm:flex-row gap-2 p-2 bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20 transition">
+                        <div class="flex-1 flex items-center px-2.5">
+                            <span class="material-symbols-outlined text-slate-400 text-xl mr-2 shrink-0">search</span>
+                            <input type="search" id="hero-quick-track" name="q" required minlength="2"
+                                placeholder="Masukkan NPSN, Nama Lembaga, atau #ID..."
+                                class="w-full py-2 bg-transparent border-0 focus:ring-0 outline-none text-sm font-medium text-slate-900 dark:text-white placeholder:text-slate-400">
+                        </div>
+                        <button type="submit"
+                            class="px-5 py-2.5 rounded-xl bg-slate-900 dark:bg-primary text-white text-xs sm:text-sm font-bold hover:bg-primary dark:hover:bg-primary/90 transition shrink-0">
+                            Cek Status
+                        </button>
+                    </div>
+                </form>
+
+                {{-- Lembaga Terdaftar Marquee (hanya tampil jika ada logo) --}}
+                @if($lembagaLogos->isNotEmpty())
+                    <div class="flex flex-col gap-3 mt-4" data-aos="fade-up" data-aos-delay="300">
+                        <p class="text-[11px] text-slate-400 uppercase font-black tracking-widest">
+                            Lembaga Terdaftar ({{ number_format($totalLembaga) }}+)
+                        </p>
+                        <div class="marquee-container">
+                            <div class="marquee-content">
+                                @php $combinedLogos = $lembagaLogos->concat($lembagaLogos)->concat($lembagaLogos); @endphp
+                                @foreach($combinedLogos as $l)
+                                    <div class="flex items-center gap-2.5 bg-white dark:bg-slate-800 px-3.5 py-2 rounded-xl border border-slate-100 dark:border-slate-700 shadow-sm">
+                                        <div class="size-7 rounded-full border border-slate-200 dark:border-slate-700 bg-slate-100 flex items-center justify-center overflow-hidden shrink-0">
+                                            <img class="w-full h-full object-cover" width="28" height="28" loading="lazy"
+                                                src="{{ asset('storage/' . $l->logo) }}"
+                                                alt="Logo {{ $l->nama_lembaga }}">
+                                        </div>
+                                        <span class="text-xs sm:text-sm font-bold text-slate-700 dark:text-slate-300 whitespace-nowrap">{{ $l->nama_lembaga }}</span>
                                     </div>
-                                    <span
-                                        class="text-sm font-bold text-slate-700 dark:text-slate-300 whitespace-nowrap">{{ $l->nama_lembaga }}</span>
-                                </div>
-                            @endforeach
+                                @endforeach
+                            </div>
                         </div>
                     </div>
-                </div>
+                @endif
             </div>
-            <div class="flex-1 w-full relative" data-aos="fade-left" data-aos-duration="1200">
-                <div class="absolute -top-10 -left-10 w-40 h-40 bg-primary/10 rounded-full blur-3xl"></div>
-                <div class="absolute -bottom-10 -right-10 w-40 h-40 bg-primary/20 rounded-full blur-3xl"></div>
-                <div class="relative rounded-[2.5rem] overflow-hidden shadow-2xl border border-white/20">
-                    @if($setting->hero_image)
-                        <img class="w-full h-full object-cover" src="{{ asset('storage/' . $setting->hero_image) }}" alt="Hero">
+
+            {{-- Right Column (Hero Visual) --}}
+            <div class="lg:col-span-5 w-full relative" data-aos="fade-left" data-aos-duration="900">
+                <div class="absolute -top-8 -left-8 size-36 bg-primary/10 rounded-full blur-3xl pointer-events-none"></div>
+                <div class="absolute -bottom-8 -right-8 size-36 bg-primary/20 rounded-full blur-3xl pointer-events-none"></div>
+
+                <div class="relative rounded-3xl overflow-hidden shadow-2xl border border-slate-200/70 dark:border-slate-700 aspect-[4/3] sm:aspect-[16/10] lg:aspect-[4/3] bg-slate-100 dark:bg-slate-800">
+                    @if(!empty($setting->hero_image))
+                        <img class="w-full h-full object-cover" fetchpriority="high"
+                            src="{{ asset('storage/' . $setting->hero_image) }}"
+                            alt="Layanan Perizinan Digital {{ $dinas->nama ?? 'Dinas Pendidikan' }}">
                     @else
-                        <img class="w-full h-full object-cover"
+                        <img class="w-full h-full object-cover" fetchpriority="high"
                             src="https://images.unsplash.com/photo-1497366216548-37526070297c?auto=format&fit=crop&q=80&w=1000"
-                            alt="Office">
+                            alt="Portal Layanan Perizinan Digital {{ $dinas->nama ?? 'Dinas Pendidikan' }}">
                     @endif
-                    <div class="absolute inset-0 bg-primary/5 mix-blend-multiply"></div>
+                    <div class="absolute inset-0 bg-gradient-to-t from-slate-900/50 via-transparent to-transparent"></div>
+                    <div class="absolute bottom-4 left-4 right-4 flex items-center justify-between gap-3 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md rounded-2xl p-3.5 shadow-lg border border-white/40 dark:border-slate-700">
+                        <div class="flex items-center gap-3 min-w-0">
+                            <span class="size-10 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                                <span class="material-symbols-outlined text-2xl">qr_code_2</span>
+                            </span>
+                            <div class="min-w-0">
+                                <p class="text-xs font-black text-slate-900 dark:text-white truncate">Sertifikat Digital Terverifikasi QR</p>
+                                <p class="text-[11px] text-slate-500 dark:text-slate-400 truncate">Keaslian dokumen dapat dicek publik 24/7</p>
+                            </div>
+                        </div>
+                    </div>
                 </div>
             </div>
         </div>
     </section>
 
-    <!-- Brief Info Section -->
-    <section class="max-w-7xl mx-auto px-6 py-20 bg-white dark:bg-slate-900">
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-12">
-            <div class="flex flex-col gap-4" data-aos="fade-up" data-aos-delay="100">
-                <div
-                    class="size-14 rounded-2xl bg-blue-50 dark:bg-blue-900/30 text-primary flex items-center justify-center">
+    {{-- Stats & Transparency Strip --}}
+    <section class="px-4 sm:px-6 lg:px-16 py-8 sm:py-10 bg-slate-50 dark:bg-slate-900/60 border-y border-slate-100 dark:border-slate-800" aria-label="Statistik Layanan">
+        <div class="max-w-7xl mx-auto grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
+            <div class="bg-white dark:bg-slate-800/80 rounded-2xl p-4 sm:p-5 border border-slate-200/70 dark:border-slate-700/80 shadow-sm">
+                <p class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Izin Aktif</p>
+                <p class="text-2xl sm:text-3xl font-black text-primary">{{ number_format((int) ($setting->stats_izin_aktif ?? 0)) }}+</p>
+            </div>
+            <div class="bg-white dark:bg-slate-800/80 rounded-2xl p-4 sm:p-5 border border-slate-200/70 dark:border-slate-700/80 shadow-sm">
+                <p class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Proses Bulan Ini</p>
+                <p class="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white">{{ number_format((int) ($setting->stats_proses_bulan_ini ?? 0)) }}</p>
+            </div>
+            <div class="bg-white dark:bg-slate-800/80 rounded-2xl p-4 sm:p-5 border border-slate-200/70 dark:border-slate-700/80 shadow-sm">
+                <p class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Rata-rata Proses</p>
+                <p class="text-2xl sm:text-3xl font-black text-emerald-600 dark:text-emerald-400">{{ (int) ($setting->stats_rata_hari ?? 14) }} <span class="text-sm font-bold text-slate-500 dark:text-slate-400">Hari</span></p>
+            </div>
+            <div class="bg-white dark:bg-slate-800/80 rounded-2xl p-4 sm:p-5 border border-slate-200/70 dark:border-slate-700/80 shadow-sm">
+                <p class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Lembaga Terdaftar</p>
+                <p class="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white">{{ number_format((int) $totalLembaga) }}</p>
+            </div>
+        </div>
+    </section>
+
+    {{-- Keunggulan Layanan --}}
+    <section class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-16 py-14 md:py-20">
+        <div class="sr-only">
+            <h2>Keunggulan Layanan Perizinan Digital</h2>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 lg:gap-8">
+            <div class="bg-white dark:bg-slate-800/60 p-6 sm:p-7 rounded-3xl border border-slate-100 dark:border-slate-800 shadow-sm flex flex-col gap-3.5" data-aos="fade-up" data-aos-delay="50">
+                <div class="size-13 p-3 rounded-2xl bg-blue-50 dark:bg-blue-900/30 text-primary flex items-center justify-center w-fit">
                     <span class="material-symbols-outlined text-3xl">speed</span>
                 </div>
-                <h4 class="text-xl font-bold text-slate-900 dark:text-white">Proses Cepat</h4>
-                <p class="text-slate-500 text-sm leading-relaxed">Pengajuan divalidasi dalam waktu singkat untuk mendukung
-                    operasional lembaga Anda.</p>
-            </div>
-            <div class="flex flex-col gap-4" data-aos="fade-up" data-aos-delay="200">
-                <div
-                    class="size-14 rounded-2xl bg-green-50 dark:bg-green-900/30 text-green-600 flex items-center justify-center">
-                    <span class="material-symbols-outlined text-3xl">security</span>
-                </div>
-                <h4 class="text-xl font-bold text-slate-900 dark:text-white">Aman & Terpercaya</h4>
-                <p class="text-slate-500 text-sm leading-relaxed">Data Anda tersimpan dengan enkripsi standar industri dan
-                    proses yang transparan.</p>
-            </div>
-            <div class="flex flex-col gap-4" data-aos="fade-up" data-aos-delay="300">
-                <div
-                    class="size-14 rounded-2xl bg-orange-50 dark:bg-orange-900/30 text-orange-600 flex items-center justify-center">
-                    <span class="material-symbols-outlined text-3xl">visibility</span>
-                </div>
-                <h4 class="text-xl font-bold text-slate-900 dark:text-white">Transparansi Penuh</h4>
-                <p class="text-slate-500 text-sm leading-relaxed">Pantau setiap tahapan verifikasi dokumen Anda secara
-                    real-time dari mana saja.</p>
-            </div>
-        </div>
-    </section>
-
-    <!-- License Types Section -->
-    <section class="max-w-7xl mx-auto px-6 py-24 bg-white dark:bg-slate-900" id="licenses">
-        <div class="text-center mb-16" data-aos="fade-up">
-            <div
-                class="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-primary/5 border border-primary/10 text-primary text-[10px] font-black uppercase tracking-[0.2em] mb-6">
-                <span class="size-1.5 rounded-full bg-primary"></span>
-                {{ $setting->license_title ?? 'JENIS IZIN TERSEDIA' }}
-            </div>
-            <h3 class="text-3xl md:text-5xl font-black text-slate-900 dark:text-white mb-6 tracking-tighter">
-                {{ $setting->license_subtitle ?? 'Pilih Jenis Perizinan Anda' }}
-            </h3>
-            <p class="text-slate-500 dark:text-slate-400 max-w-2xl mx-auto text-lg leading-relaxed">
-                {{ $setting->license_description ?? 'Sistem kami mendukung berbagai kategori perizinan sesuai dengan kebutuhan operasional lembaga Anda.' }}
-            </p>
-        </div>
-
-        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-            @foreach($setting->license_types ?? [] as $index => $license)
-                <div class="group relative bg-slate-50 dark:bg-slate-800/50 rounded-[2.5rem] p-8 border border-slate-100 dark:border-slate-700 hover:border-primary/30 transition-all duration-500 hover:shadow-2xl hover:shadow-primary/5"
-                    data-aos="fade-up" data-aos-delay="{{ 100 * ($index + 1) }}">
-                    <div class="flex justify-between items-start mb-8">
-                        <div
-                            class="size-16 rounded-2xl bg-white dark:bg-slate-700 shadow-xl shadow-slate-200/50 dark:shadow-none flex items-center justify-center group-hover:bg-primary group-hover:text-white transition-colors duration-500">
-                            <span class="material-symbols-outlined text-3xl">{{ $license['icon'] ?? 'add_card' }}</span>
-                        </div>
-                        @if(isset($license['badge']))
-                            <span
-                                class="px-3 py-1 rounded-full bg-primary/10 text-primary text-[10px] font-black uppercase tracking-wider">
-                                {{ $license['badge'] }}
-                            </span>
-                        @endif
-                    </div>
-
-                    <h4
-                        class="text-xl font-black text-slate-900 dark:text-white mb-4 group-hover:text-primary transition-colors">
-                        {{ $license['title'] ?? '' }}
-                    </h4>
-
-                    <p class="text-slate-500 dark:text-slate-400 text-sm leading-relaxed mb-8 line-clamp-3">
-                        {{ $license['description'] ?? '' }}
-                    </p>
-
-                    <a href="{{ route('perizinan.jenis') }}"
-                        class="inline-flex items-center gap-2 text-primary font-black text-xs uppercase tracking-widest group/link">
-                        Detail Layanan
-                        <span
-                            class="material-symbols-outlined text-lg group-hover/link:translate-x-1 transition-transform">arrow_forward</span>
-                    </a>
-                </div>
-            @endforeach
-        </div>
-    </section>
-
-    <!-- User Guide Section -->
-    <section class="max-w-7xl mx-auto px-6 py-32 relative overflow-hidden" id="guide">
-        <!-- Background Decorative Elements -->
-        <div class="absolute top-0 right-0 w-[500px] h-[500px] bg-primary/5 rounded-full blur-[120px] -z-10"></div>
-        <div class="absolute bottom-0 left-0 w-[500px] h-[500px] bg-blue-400/5 rounded-full blur-[120px] -z-10"></div>
-
-        <div class="text-center mb-24 relative" data-aos="fade-up">
-            <div
-                class="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-primary/5 border border-primary/10 text-primary text-[10px] font-black uppercase tracking-[0.2em] mb-6">
-                <span class="size-1.5 rounded-full bg-primary animate-pulse"></span> Alur Pengajuan
-            </div>
-            <h2 class="text-4xl md:text-6xl font-black text-slate-900 dark:text-white mb-8 tracking-tighter">
-                Proses Perizinan <span class="text-primary italic">Tanpa Ribet</span>
-            </h2>
-            <p class="text-slate-500 dark:text-slate-400 max-w-2xl mx-auto text-lg leading-relaxed">
-                Kami mendesain sistem yang intuitif untuk memastikan perjalanan perizinan lembaga Anda berjalan mulus dari
-                awal hingga akhir.
-            </p>
-        </div>
-
-        <div class="grid grid-cols-1 md:grid-cols-5 gap-8 relative z-10">
-            <!-- Animated Path (Desktop Only) -->
-            <svg class="absolute top-1/2 left-0 w-full h-1 hidden md:block -translate-y-1/2 -z-10 overflow-visible"
-                viewBox="0 0 1000 20">
-                <path d="M 0 10 Q 250 10 500 10 T 1000 10" fill="none" stroke="currentColor"
-                    class="text-slate-200 dark:text-slate-800 animate-path-flow" stroke-width="2" />
-            </svg>
-
-            <!-- Step 1 -->
-            <div class="group relative flex flex-col items-center" data-aos="fade-up" data-aos-delay="100">
-                <div class="relative mb-8 animate-float-horizontal" style="animation-delay: 0s;">
-                    <div
-                        class="absolute inset-0 bg-primary/20 rounded-[2rem] blur-xl group-hover:blur-2xl transition-all duration-500 opacity-0 group-hover:opacity-100">
-                    </div>
-                    <div
-                        class="size-24 rounded-[2rem] bg-white dark:bg-slate-800 shadow-2xl shadow-slate-200/50 dark:shadow-none border border-slate-100 dark:border-slate-700 flex items-center justify-center relative z-10 group-hover:-translate-y-2 transition-transform duration-500">
-                        <span class="text-4xl">🔐</span>
-                        <div
-                            class="absolute -top-3 -right-3 size-8 rounded-full bg-primary text-white text-xs font-black flex items-center justify-center shadow-lg border-4 border-white dark:border-slate-900">
-                            1</div>
-                    </div>
-                </div>
-                <h4 class="text-xl font-black text-slate-900 dark:text-white mb-3 text-center">Registrasi Akun</h4>
-                <p class="text-slate-500 text-sm text-center leading-relaxed">Mulai dengan mendaftarkan NPSN resmi lembaga
-                    Anda.</p>
-            </div>
-
-            <!-- Step 2 -->
-            <div class="group relative flex flex-col items-center" data-aos="fade-up" data-aos-delay="200">
-                <div class="relative mb-8 pt-6 md:pt-0 animate-float-horizontal" style="animation-delay: 0.5s;">
-                    <div
-                        class="absolute inset-0 bg-blue-500/20 rounded-[2rem] blur-xl group-hover:blur-2xl transition-all duration-500 opacity-0 group-hover:opacity-100">
-                    </div>
-                    <div
-                        class="size-24 rounded-[2rem] bg-white dark:bg-slate-800 shadow-2xl shadow-slate-200/50 dark:shadow-none border border-slate-100 dark:border-slate-700 flex items-center justify-center relative z-10 group-hover:-translate-y-2 transition-transform duration-500">
-                        <span class="text-4xl">📝</span>
-                        <div
-                            class="absolute -top-3 -right-3 size-8 rounded-full bg-blue-500 text-white text-xs font-black flex items-center justify-center shadow-lg border-4 border-white dark:border-slate-900">
-                            2</div>
-                    </div>
-                </div>
-                <h4 class="text-xl font-black text-slate-900 dark:text-white mb-3 text-center">Lengkapi Berkas</h4>
-                <p class="text-slate-500 text-sm text-center leading-relaxed">Unggah dokumen persyaratan sesuai jenis izin
-                    yang dipilih.</p>
-            </div>
-
-            <!-- Step 3 -->
-            <div class="group relative flex flex-col items-center" data-aos="fade-up" data-aos-delay="300">
-                <div class="relative mb-8 pt-6 md:pt-0 animate-float-horizontal" style="animation-delay: 1s;">
-                    <div
-                        class="absolute inset-0 bg-indigo-500/20 rounded-[2rem] blur-xl group-hover:blur-2xl transition-all duration-500 opacity-0 group-hover:opacity-100">
-                    </div>
-                    <div
-                        class="size-24 rounded-[2rem] bg-white dark:bg-slate-800 shadow-2xl shadow-slate-200/50 dark:shadow-none border border-slate-100 dark:border-slate-700 flex items-center justify-center relative z-10 group-hover:-translate-y-2 transition-transform duration-500">
-                        <span class="text-4xl">🛡️</span>
-                        <div
-                            class="absolute -top-3 -right-3 size-8 rounded-full bg-indigo-500 text-white text-xs font-black flex items-center justify-center shadow-lg border-4 border-white dark:border-slate-900">
-                            3</div>
-                    </div>
-                </div>
-                <h4 class="text-xl font-black text-slate-900 dark:text-white mb-3 text-center">Audit & Verifikasi</h4>
-                <p class="text-slate-500 text-sm text-center leading-relaxed">Tim ahli kami akan melakukan verifikasi
-                    keaslian dokumen.</p>
-            </div>
-
-            <!-- Step 4 -->
-            <div class="group relative flex flex-col items-center" data-aos="fade-up" data-aos-delay="400">
-                <div class="relative mb-8 pt-6 md:pt-0 animate-float-horizontal" style="animation-delay: 1.5s;">
-                    <div
-                        class="absolute inset-0 bg-violet-500/20 rounded-[2rem] blur-xl group-hover:blur-2xl transition-all duration-500 opacity-0 group-hover:opacity-100">
-                    </div>
-                    <div
-                        class="size-24 rounded-[2rem] bg-white dark:bg-slate-800 shadow-2xl shadow-slate-200/50 dark:shadow-none border border-slate-100 dark:border-slate-700 flex items-center justify-center relative z-10 group-hover:-translate-y-2 transition-transform duration-500">
-                        <span class="text-4xl">📡</span>
-                        <div
-                            class="absolute -top-3 -right-3 size-8 rounded-full bg-violet-500 text-white text-xs font-black flex items-center justify-center shadow-lg border-4 border-white dark:border-slate-900">
-                            4</div>
-                    </div>
-                </div>
-                <h4 class="text-xl font-black text-slate-900 dark:text-white mb-3 text-center">Pantau berkala</h4>
-                <p class="text-slate-500 text-sm text-center leading-relaxed">Gunakan dashboard untuk melihat update status
-                    setiap jam.</p>
-            </div>
-
-            <!-- Step 5 -->
-            <div class="group relative flex flex-col items-center" data-aos="fade-up" data-aos-delay="500">
-                <div class="relative mb-8 pt-6 md:pt-0 animate-float-horizontal" style="animation-delay: 2s;">
-                    <div
-                        class="absolute inset-0 bg-emerald-500/20 rounded-[2rem] blur-xl group-hover:blur-2xl transition-all duration-500 opacity-0 group-hover:opacity-100">
-                    </div>
-                    <div
-                        class="size-24 rounded-[2rem] bg-emerald-50 dark:bg-emerald-900/20 shadow-2xl shadow-emerald-200/50 dark:shadow-none border border-emerald-100 dark:border-emerald-800 flex items-center justify-center relative z-10 group-hover:-translate-y-2 transition-transform duration-500">
-                        <span class="text-4xl">🎓</span>
-                        <div
-                            class="absolute -top-3 -right-3 size-8 rounded-full bg-emerald-500 text-white text-xs font-black flex items-center justify-center shadow-lg border-4 border-white dark:border-slate-900">
-                            5</div>
-                    </div>
-                </div>
-                <h4 class="text-xl font-black text-slate-900 dark:text-white mb-3 text-center">Izin Terbit</h4>
-                <p class="text-slate-500 text-sm text-center leading-relaxed">Selamat! Ambil sertifikat fisik Anda di kantor
-                    Dinas terkait.</p>
-            </div>
-        </div>
-
-        <!-- Footer Section of Guide (CTA) -->
-        <div class="mt-32 p-10 md:p-20 bg-[#0A256E] dark:bg-slate-800 rounded-[3.5rem] text-white flex flex-col lg:flex-row items-center justify-between gap-12 shadow-[0_40px_100px_-20px_rgba(15,73,189,0.4)] overflow-hidden relative"
-            data-aos="fade-up">
-            <!-- Premium Background Mesh -->
-            <div
-                class="absolute top-0 right-0 w-full h-full bg-[radial-gradient(circle_at_100%_0%,rgba(15,73,189,0.4)_0%,transparent_50%),radial-gradient(circle_at_0%_100%,rgba(59,130,246,0.3)_0%,transparent_50%)]">
-            </div>
-            <div class="absolute -top-32 -right-32 size-96 bg-primary/20 rounded-full blur-[100px]"></div>
-            <div class="absolute -bottom-32 -left-32 size-96 bg-blue-400/10 rounded-full blur-[100px]"></div>
-
-            <div class="relative z-10 flex-1 text-center lg:text-left">
-                <div
-                    class="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white/10 border border-white/10 text-white/90 text-[10px] font-black uppercase tracking-[0.2em] mb-8">
-                    ⚡ Akses Real-time
-                </div>
-                <h4 class="text-4xl md:text-5xl font-black mb-6 tracking-tighter leading-tight max-w-xl">
-                    Siap Mengajukan <span
-                        class="bg-gradient-to-r from-blue-200 to-white bg-clip-text text-transparent italic">Perizinan?</span>
-                </h4>
-                <p class="text-white/70 max-w-lg leading-relaxed text-lg mb-4">
-                    Ayo mulai langkah pertama Anda untuk memodernisasi institusi. Sistem kami siap melayani Anda 24/7.
+                <h3 class="text-lg sm:text-xl font-black text-slate-900 dark:text-white">Proses Cepat &amp; Terukur</h3>
+                <p class="text-slate-500 dark:text-slate-400 text-sm leading-relaxed">
+                    Pengajuan diproses secara terstruktur oleh tim verifikator untuk mempercepat layanan izin operasional lembaga Anda.
                 </p>
             </div>
 
-            <div class="relative z-10 flex flex-col sm:flex-row gap-6 w-full lg:w-auto">
-                <a href="{{ route('login') }}"
-                    class="group px-10 py-5 bg-white text-[#0A256E] font-black rounded-3xl hover:-translate-y-1 hover:shadow-2xl hover:shadow-white/20 transition-all duration-300 text-center flex items-center justify-center gap-3">
-                    Masuk Ke Dashboard
-                    <span
-                        class="material-symbols-outlined text-xl group-hover:translate-x-1 transition-transform">arrow_forward</span>
-                </a>
-                <a href="{{ route('landing.track') }}"
-                    class="px-10 py-5 border-2 border-white/20 text-white font-bold rounded-3xl hover:bg-white/10 hover:border-white/40 transition-all duration-300 text-center flex items-center justify-center gap-3">
-                    <span class="material-symbols-outlined text-xl">manage_search</span>
-                    Lacak Status
-                </a>
+            <div class="bg-white dark:bg-slate-800/60 p-6 sm:p-7 rounded-3xl border border-slate-100 dark:border-slate-800 shadow-sm flex flex-col gap-3.5" data-aos="fade-up" data-aos-delay="120">
+                <div class="size-13 p-3 rounded-2xl bg-emerald-50 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400 flex items-center justify-center w-fit">
+                    <span class="material-symbols-outlined text-3xl">security</span>
+                </div>
+                <h3 class="text-lg sm:text-xl font-black text-slate-900 dark:text-white">Aman &amp; Anti-Pemalsuan</h3>
+                <p class="text-slate-500 dark:text-slate-400 text-sm leading-relaxed">
+                    Setiap sertifikat terbit dilengkapi QR Code &amp; hash digital sehingga keasliannya dapat diverifikasi secara instan.
+                </p>
+            </div>
+
+            <div class="bg-white dark:bg-slate-800/60 p-6 sm:p-7 rounded-3xl border border-slate-100 dark:border-slate-800 shadow-sm flex flex-col gap-3.5 sm:col-span-2 lg:col-span-1" data-aos="fade-up" data-aos-delay="190">
+                <div class="size-13 p-3 rounded-2xl bg-amber-50 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400 flex items-center justify-center w-fit">
+                    <span class="material-symbols-outlined text-3xl">visibility</span>
+                </div>
+                <h3 class="text-lg sm:text-xl font-black text-slate-900 dark:text-white">Transparansi Penuh</h3>
+                <p class="text-slate-500 dark:text-slate-400 text-sm leading-relaxed">
+                    Pantau status pengajuan berkas dari tahap pengajuan, verifikasi, hingga izin siap diambil secara real-time.
+                </p>
             </div>
         </div>
     </section>
 
-    <!-- FAQ Section -->
-    <section class="max-w-4xl mx-auto px-4 py-20" id="faq">
-        <div class="text-center mb-16" data-aos="fade-up">
-            <h2 class="text-primary font-bold tracking-widest text-sm mb-4">{{ $setting->faq_title ?? 'PUSAT PENGETAHUAN' }}
-            </h2>
-            <h3 class="text-3xl md:text-4xl font-extrabold text-slate-900 dark:text-white">
-                {{ $setting->faq_subtitle ?? 'Pertanyaan yang Sering Diajukan' }}
-            </h3>
+    {{-- License Types Section (Live dari DB dengan fallback JSON) --}}
+    <section class="px-4 sm:px-6 lg:px-16 py-14 md:py-20 bg-white dark:bg-slate-900 border-t border-slate-100 dark:border-slate-800" id="licenses">
+        <div class="max-w-7xl mx-auto">
+            <div class="text-center mb-10 md:mb-14" data-aos="fade-up">
+                <p class="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-primary/10 text-primary text-xs font-bold uppercase tracking-widest mb-4">
+                    <span class="size-1.5 rounded-full bg-primary"></span>
+                    {{ $setting->license_title ?? 'JENIS IZIN TERSEDIA' }}
+                </p>
+                <h2 class="text-2xl sm:text-3xl md:text-4xl lg:text-5xl font-black text-slate-900 dark:text-white mb-4 tracking-tight">
+                    {{ $setting->license_subtitle ?? 'Pilih Jenis Perizinan Anda' }}
+                </h2>
+                <p class="text-slate-500 dark:text-slate-400 max-w-2xl mx-auto text-sm sm:text-base md:text-lg leading-relaxed">
+                    {{ $setting->license_description ?? 'Sistem kami mendukung berbagai kategori perizinan sesuai kebutuhan operasional lembaga pendidikan Anda.' }}
+                </p>
+            </div>
+
+            @if($featuredJenisPerizinan->isNotEmpty())
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                    @foreach($featuredJenisPerizinan as $index => $jenis)
+                        @php
+                            $icon = 'description';
+                            $haystack = strtoupper(($jenis->kode ?? '') . ' ' . ($jenis->nama ?? ''));
+                            foreach ($iconMap as $kw => $ic) {
+                                if (str_contains($haystack, $kw)) {
+                                    $icon = $ic;
+                                    break;
+                                }
+                            }
+                            $masa = $jenis->masa_berlaku_nilai
+                                ? trim($jenis->masa_berlaku_nilai . ' ' . ($jenis->masa_berlaku_unit ?? ''))
+                                : null;
+                            $kodeKat = strtoupper(trim((string) ($jenis->kode ?: 'UMUM')));
+                        @endphp
+                        <article class="group bg-slate-50 dark:bg-slate-800/60 rounded-3xl p-6 sm:p-7 border border-slate-200/70 dark:border-slate-700 hover:border-primary/50 hover:shadow-xl hover:shadow-primary/5 transition-all flex flex-col"
+                            data-aos="fade-up" data-aos-delay="{{ min(250, 60 * ($index + 1)) }}">
+                            <div class="flex items-start justify-between gap-3 mb-5">
+                                <div class="size-13 p-3 rounded-2xl bg-white dark:bg-slate-700 text-primary shadow-sm flex items-center justify-center group-hover:bg-primary group-hover:text-white transition-colors shrink-0">
+                                    <span class="material-symbols-outlined text-2xl">{{ $icon }}</span>
+                                </div>
+                                <div class="flex flex-wrap justify-end gap-1.5">
+                                    <span class="px-2.5 py-1 rounded-full bg-primary/10 text-primary text-[10px] font-black uppercase tracking-wider">
+                                        {{ $kodeKat }}
+                                    </span>
+                                    @if($masa)
+                                        <span class="px-2.5 py-1 rounded-full bg-white dark:bg-slate-900/70 text-slate-600 dark:text-slate-300 border border-slate-200/70 dark:border-slate-700 text-[10px] font-bold">
+                                            {{ $masa }}
+                                        </span>
+                                    @endif
+                                </div>
+                            </div>
+
+                            <h3 class="text-lg font-black text-slate-900 dark:text-white mb-2.5 group-hover:text-primary transition-colors leading-snug">
+                                {{ $jenis->nama }}
+                            </h3>
+
+                            <p class="text-slate-500 dark:text-slate-400 text-sm leading-relaxed mb-6 line-clamp-3 flex-1">
+                                {{ $jenis->deskripsi ?: 'Layanan pengajuan dan penerbitan izin operasional resmi melalui portal perizinan dinas.' }}
+                            </p>
+
+                            <div class="pt-4 border-t border-slate-200/70 dark:border-slate-700/70 flex items-center justify-between gap-3">
+                                <span class="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                                    {{ $jenis->syarats_count > 0 ? $jenis->syarats_count . ' syarat berkas' : 'Formulir online' }}
+                                </span>
+                                <a href="{{ route('perizinan.jenis', ['kategori' => $kodeKat]) }}"
+                                    class="inline-flex items-center gap-1 text-primary font-black text-xs uppercase tracking-wider group/link">
+                                    Detail
+                                    <span class="material-symbols-outlined text-base group-hover/link:translate-x-1 transition-transform">arrow_forward</span>
+                                </a>
+                            </div>
+                        </article>
+                    @endforeach
+                </div>
+
+                <div class="text-center mt-10">
+                    <a href="{{ route('perizinan.jenis') }}"
+                        class="inline-flex items-center justify-center gap-2 px-7 py-3.5 rounded-2xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-sm font-black hover:bg-primary hover:text-white dark:hover:bg-primary dark:hover:text-white transition-all shadow-md">
+                        <span>Lihat Semua Jenis Perizinan ({{ $totalJenisCount }})</span>
+                        <span class="material-symbols-outlined text-lg">arrow_forward</span>
+                    </a>
+                </div>
+            @elseif(!empty($setting->license_types))
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                    @foreach($setting->license_types as $index => $license)
+                        <article class="group bg-slate-50 dark:bg-slate-800/60 rounded-3xl p-6 sm:p-7 border border-slate-200/70 dark:border-slate-700 hover:border-primary/50 transition-all flex flex-col">
+                            <div class="flex justify-between items-start mb-5">
+                                <div class="size-13 p-3 rounded-2xl bg-white dark:bg-slate-700 text-primary shadow-sm flex items-center justify-center group-hover:bg-primary group-hover:text-white transition-colors">
+                                    <span class="material-symbols-outlined text-2xl">{{ $license['icon'] ?? 'add_card' }}</span>
+                                </div>
+                                @if(!empty($license['badge']))
+                                    <span class="px-2.5 py-1 rounded-full bg-primary/10 text-primary text-[10px] font-black uppercase tracking-wider">
+                                        {{ $license['badge'] }}
+                                    </span>
+                                @endif
+                            </div>
+                            <h3 class="text-lg font-black text-slate-900 dark:text-white mb-2.5">{{ $license['title'] ?? '' }}</h3>
+                            <p class="text-slate-500 dark:text-slate-400 text-sm leading-relaxed mb-6 line-clamp-3 flex-1">{{ $license['description'] ?? '' }}</p>
+                            <a href="{{ route('perizinan.jenis') }}" class="inline-flex items-center gap-1.5 text-primary font-black text-xs uppercase tracking-wider">
+                                Detail Layanan <span class="material-symbols-outlined text-base">arrow_forward</span>
+                            </a>
+                        </article>
+                    @endforeach
+                </div>
+            @endif
         </div>
-        <div class="space-y-4">
-            @foreach($setting->faq ?? [] as $index => $item)
-                <div class="faq-item bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 overflow-hidden shadow-sm"
-                    data-aos="fade-up" data-aos-delay="{{ 100 * ($index + 1) }}">
-                    <div class="p-6 flex items-center justify-between cursor-pointer"
-                        onclick="this.parentElement.classList.toggle('active')">
-                        <h5 class="font-bold text-slate-900 dark:text-white pr-4">{{ $item['question'] ?? '' }}</h5>
-                        <span
-                            class="material-symbols-outlined text-slate-400 expand-icon transition-transform">expand_more</span>
-                    </div>
-                    <div
-                        class="faq-answer px-6 text-slate-600 dark:text-slate-400 leading-relaxed border-t border-slate-100 dark:border-slate-700">
-                        <div class="py-4">
-                            {{ $item['answer'] ?? '' }}
+    </section>
+
+    {{-- Alur Pengajuan (5 Langkah) --}}
+    <section class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-16 py-16 md:py-24 relative overflow-hidden" id="guide">
+        <div class="text-center mb-12 md:mb-16" data-aos="fade-up">
+            <p class="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-primary/10 text-primary text-xs font-bold uppercase tracking-widest mb-4">
+                <span class="size-1.5 rounded-full bg-primary"></span> Alur Pengajuan
+            </p>
+            <h2 class="text-2xl sm:text-3xl md:text-4xl lg:text-5xl font-black text-slate-900 dark:text-white mb-4 tracking-tight">
+                Proses Perizinan <span class="text-primary">Lebih Mudah &amp; Jelas</span>
+            </h2>
+            <p class="text-slate-500 dark:text-slate-400 max-w-2xl mx-auto text-sm sm:text-base md:text-lg leading-relaxed">
+                Ikuti 5 langkah sederhana mulai dari pendaftaran akun lembaga hingga penerbitan sertifikat izin resmi.
+            </p>
+        </div>
+
+        @php
+            $guideSteps = [
+                ['num' => 1, 'icon' => 'person_add', 'title' => 'Masuk / Daftar Akun', 'desc' => 'Gunakan akun resmi lembaga terdaftar berdasarkan NPSN Anda.', 'tone' => 'bg-primary text-white'],
+                ['num' => 2, 'icon' => 'upload_file', 'title' => 'Lengkapi Berkas', 'desc' => 'Pilih jenis izin, isi formulir digital, dan unggah syarat dokumen.', 'tone' => 'bg-blue-600 text-white'],
+                ['num' => 3, 'icon' => 'fact_check', 'title' => 'Verifikasi Dinas', 'desc' => 'Tim verifikator memeriksa kelengkapan dan keabsahan dokumen.', 'tone' => 'bg-indigo-600 text-white'],
+                ['num' => 4, 'icon' => 'track_changes', 'title' => 'Pantau Real-Time', 'desc' => 'Lacak status pengajuan kapan saja dari dashboard atau halaman Lacak.', 'tone' => 'bg-violet-600 text-white'],
+                ['num' => 5, 'icon' => 'workspace_premium', 'title' => 'Izin Terbit', 'desc' => 'Sertifikat resmi terbit ber-QR Code dan siap diambil/diverifikasi.', 'tone' => 'bg-emerald-600 text-white'],
+            ];
+        @endphp
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-6 relative z-10">
+            @foreach($guideSteps as $s)
+                <div class="bg-white dark:bg-slate-800/80 rounded-3xl p-6 border border-slate-200/70 dark:border-slate-700 shadow-sm flex flex-col items-center text-center"
+                    data-aos="fade-up" data-aos-delay="{{ 60 * $s['num'] }}">
+                    <div class="relative mb-5">
+                        <div class="size-16 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700 flex items-center justify-center text-primary">
+                            <span class="material-symbols-outlined text-3xl">{{ $s['icon'] }}</span>
                         </div>
+                        <span class="absolute -top-2 -right-2 size-7 rounded-full {{ $s['tone'] }} text-xs font-black flex items-center justify-center shadow ring-4 ring-white dark:ring-slate-800">
+                            {{ $s['num'] }}
+                        </span>
                     </div>
+                    <h3 class="text-base font-black text-slate-900 dark:text-white mb-2">{{ $s['title'] }}</h3>
+                    <p class="text-slate-500 dark:text-slate-400 text-xs sm:text-sm leading-relaxed">{{ $s['desc'] }}</p>
                 </div>
             @endforeach
         </div>
+
+        {{-- CTA Banner --}}
+        <div class="mt-14 md:mt-20 p-8 sm:p-12 lg:p-16 bg-[#0A256E] dark:bg-slate-800 rounded-[2rem] sm:rounded-[2.5rem] text-white flex flex-col lg:flex-row items-center justify-between gap-8 shadow-2xl overflow-hidden relative"
+            data-aos="fade-up">
+            <div class="absolute -top-24 -right-24 size-72 bg-primary/30 rounded-full blur-3xl pointer-events-none"></div>
+            <div class="relative z-10 flex-1 text-center lg:text-left">
+                <p class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/10 border border-white/15 text-white/90 text-[11px] font-bold uppercase tracking-widest mb-4">
+                    <span class="material-symbols-outlined text-sm">bolt</span> Akses Daring 24/7
+                </p>
+                <h2 class="text-2xl sm:text-3xl md:text-4xl font-black mb-3 tracking-tight">
+                    Siap Mengajukan Perizinan Lembaga Anda?
+                </h2>
+                <p class="text-white/80 max-w-xl mx-auto lg:mx-0 text-sm sm:text-base leading-relaxed">
+                    Siapkan dokumen persyaratan, unduh template resmi bila diperlukan, dan ajukan langsung melalui portal.
+                </p>
+            </div>
+            <div class="relative z-10 flex flex-col sm:flex-row flex-wrap gap-3 w-full lg:w-auto justify-center">
+                <a href="{{ auth()->check() ? route('dashboard') : route('login') }}"
+                    class="px-7 py-4 bg-white text-[#0A256E] font-black rounded-2xl hover:bg-slate-100 transition-all text-center inline-flex items-center justify-center gap-2 text-sm sm:text-base shadow-lg">
+                    <span>{{ auth()->check() ? 'Buka Dashboard' : 'Masuk ke Portal' }}</span>
+                    <span class="material-symbols-outlined text-xl">arrow_forward</span>
+                </a>
+                @if($totalDownloadsCount > 0)
+                    <a href="{{ route('landing.unduhan') }}"
+                        class="px-7 py-4 border-2 border-white/25 text-white font-bold rounded-2xl hover:bg-white/10 transition-all text-center inline-flex items-center justify-center gap-2 text-sm sm:text-base">
+                        <span class="material-symbols-outlined text-xl">download</span>
+                        Pusat Unduhan
+                    </a>
+                @endif
+            </div>
+        </div>
     </section>
+
+    {{-- FAQ Preview Section --}}
+    @if($featuredFaqs->isNotEmpty())
+        <section class="max-w-4xl mx-auto px-4 sm:px-6 pb-20" id="faq">
+            <div class="text-center mb-10 md:mb-12" data-aos="fade-up">
+                <p class="text-primary font-bold uppercase tracking-widest text-xs mb-3">
+                    {{ $setting->faq_title ?? 'PUSAT PENGETAHUAN' }}
+                </p>
+                <h2 class="text-2xl sm:text-3xl md:text-4xl font-black text-slate-900 dark:text-white tracking-tight">
+                    {{ $setting->faq_subtitle ?? 'Pertanyaan yang Sering Diajukan' }}
+                </h2>
+            </div>
+
+            <div class="space-y-3.5">
+                @foreach($featuredFaqs as $idx => $item)
+                    @php $openFirst = ($idx === 0); @endphp
+                    <article class="bg-white dark:bg-slate-800/90 rounded-2xl border border-slate-200 dark:border-slate-700 overflow-hidden shadow-sm">
+                        <h3 class="m-0">
+                            <button type="button"
+                                id="{{ $item['id'] }}-trigger"
+                                aria-expanded="{{ $openFirst ? 'true' : 'false' }}"
+                                aria-controls="{{ $item['id'] }}-panel"
+                                class="home-faq-trigger w-full text-left px-5 sm:px-6 py-4 sm:py-5 flex items-center justify-between gap-4 group focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary">
+                                <span class="font-bold text-sm sm:text-base text-slate-900 dark:text-white group-hover:text-primary transition-colors leading-snug">
+                                    {{ $item['question'] }}
+                                </span>
+                                <span class="material-symbols-outlined text-slate-400 group-hover:text-primary home-faq-chevron transition-transform duration-200 shrink-0 {{ $openFirst ? 'rotate-180' : '' }}">expand_more</span>
+                            </button>
+                        </h3>
+                        <div id="{{ $item['id'] }}-panel"
+                            role="region"
+                            aria-labelledby="{{ $item['id'] }}-trigger"
+                            class="{{ $openFirst ? '' : 'hidden' }} px-5 sm:px-6 pb-5 pt-1 text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed border-t border-slate-100 dark:border-slate-700/80">
+                            {!! nl2br(e($item['answer'])) !!}
+                        </div>
+                    </article>
+                @endforeach
+            </div>
+
+            <div class="text-center mt-8">
+                <a href="{{ route('landing.faq') }}"
+                    class="inline-flex items-center gap-2 text-primary font-black text-sm hover:underline">
+                    <span>Lihat Semua Pertanyaan{{ $totalFaqCount > 0 ? ' (' . $totalFaqCount . ')' : '' }}</span>
+                    <span class="material-symbols-outlined text-lg">arrow_forward</span>
+                </a>
+            </div>
+        </section>
+    @endif
 @endsection
 
 @push('scripts')
     <script>
-        function escapeHtml(value) {
-            return String(value ?? '')
-                .replace(/&/g, '&amp;')
-                .replace(/</g, '&lt;')
-                .replace(/>/g, '&gt;')
-                .replace(/"/g, '&quot;')
-                .replace(/'/g, '&#39;');
-        }
+        document.addEventListener('DOMContentLoaded', function () {
+            document.querySelectorAll('.home-faq-trigger').forEach(function (trigger) {
+                trigger.addEventListener('click', function () {
+                    const panelId = trigger.getAttribute('aria-controls');
+                    const panel = panelId ? document.getElementById(panelId) : null;
+                    const chevron = trigger.querySelector('.home-faq-chevron');
+                    const isOpen = trigger.getAttribute('aria-expanded') === 'true';
 
-        $(document).ready(function () {
-            $('#track-btn').click(function (e) {
-                e.preventDefault();
-                const trackingId = $('#tracking-id').val();
-
-                if (!trackingId) {
-                    alert('Silakan masukkan NPSN atau Nama Lembaga.');
-                    return;
-                }
-
-                $(this).prop('disabled', true).html('<span class="material-symbols-outlined animate-spin">sync</span> Loading...');
-                $('#tracking-result-container').html('');
-
-                $.ajax({
-                    url: "{{ route('track.check') }}",
-                    method: "GET",
-                    data: { id: trackingId },
-                    success: function (response) {
-                        $('#track-btn').prop('disabled', false).html('Lacak <span class="material-symbols-outlined">arrow_forward</span>');
-
-                        if (response.success && response.data.length > 0) {
-                            response.data.forEach(function (item) {
-                                let discussionHtml = '';
-                                if (item.latest_discussion) {
-                                    discussionHtml = `
-                                                                        <div class="mt-3 p-3 bg-primary/5 rounded-lg border border-primary/10">
-                                                                            <p class="text-[10px] text-primary uppercase font-black mb-1">Catatan Terbaru</p>
-                                                                            <p class="text-sm text-slate-700 dark:text-slate-300 font-medium mb-1">"${escapeHtml(item.latest_discussion.message)}"</p>
-                                                                            <p class="text-[10px] text-slate-400 font-bold">${escapeHtml(item.latest_discussion.user)} • ${escapeHtml(item.latest_discussion.date)}</p>
-                                                                        </div>
-                                                                    `;
-                                }
-
-                                const statusColor = /^[a-z0-9_-]+$/i.test(item.status_color || '') ? item.status_color : 'secondary';
-                                const card = `
-                                                                    <div class="p-6 bg-white dark:bg-slate-800 rounded-2xl shadow-lg border-l-4 border-primary animate-in fade-in slide-in-from-top-4 duration-500">
-                                                                        <div class="flex justify-between items-start mb-4">
-                                                                            <div>
-                                                                                <h5 class="text-xs font-black uppercase tracking-widest text-primary mb-1">Status Pengajuan</h5>
-                                                                                <h4 class="text-lg font-bold text-slate-900 dark:text-white">${escapeHtml(item.lembaga)}</h4>
-                                                                            </div>
-                                                                            <span class="px-3 py-1 rounded-full text-[10px] font-black uppercase bg-${statusColor}/10 text-${statusColor}">${escapeHtml(item.status)}</span>
-                                                                        </div>
-                                                                        <div class="grid grid-cols-2 gap-4 mb-4">
-                                                                            <div>
-                                                                                <p class="text-[10px] text-slate-400 uppercase font-bold">Jenis Izin</p>
-                                                                                <p class="text-sm font-semibold dark:text-slate-200">${escapeHtml(item.jenis)}</p>
-                                                                            </div>
-                                                                            <div>
-                                                                                <p class="text-[10px] text-slate-400 uppercase font-bold">Tanggal</p>
-                                                                                <p class="text-sm font-semibold dark:text-slate-200">${escapeHtml(item.tanggal)}</p>
-                                                                            </div>
-                                                                        </div>
-                                                                        <div class="bg-slate-50 dark:bg-slate-900/50 p-3 rounded-lg border border-slate-100 dark:border-slate-700 line-clamp-2">
-                                                                            <p class="text-[10px] text-slate-400 uppercase font-bold mb-1">Keterangan</p>
-                                                                            <p class="text-sm text-slate-600 dark:text-slate-400 italic">"${escapeHtml(item.keterangan)}"</p>
-                                                                        </div>
-                                                                        ${discussionHtml}
-                                                                    </div>
-                                                                `;
-                                $('#tracking-result-container').append(card);
-                            });
-                        } else {
-                            alert(response.message || 'Data tidak ditemukan.');
-                        }
-                    },
-                    error: function (xhr) {
-                        $('#track-btn').prop('disabled', false).html('Lacak <span class="material-symbols-outlined">arrow_forward</span>');
-                        alert(xhr.responseJSON?.message || 'Terjadi kesalahan saat mencari data.');
-                    }
+                    trigger.setAttribute('aria-expanded', isOpen ? 'false' : 'true');
+                    if (panel) panel.classList.toggle('hidden', isOpen);
+                    if (chevron) chevron.classList.toggle('rotate-180', !isOpen);
                 });
             });
         });

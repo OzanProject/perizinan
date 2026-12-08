@@ -16,10 +16,47 @@ class LandingPageController extends Controller
     if (is_string($data))
       return $data;
 
-    return view('public.landing', $data);
+    $dinas = $data['dinas'];
+    $setting = $data['setting'];
+
+    $jenisQuery = \App\Models\JenisPerizinan::where('dinas_id', $dinas->id)
+      ->where('is_active', true);
+
+    $totalJenisCount = (clone $jenisQuery)->count();
+    $featuredJenisPerizinan = $jenisQuery
+      ->withCount('syarats')
+      ->orderBy('kode')
+      ->orderBy('nama')
+      ->limit(6)
+      ->get();
+
+    $sanitizedFaqs = collect(is_array($setting->faq) ? $setting->faq : [])
+      ->filter(fn ($item) => is_array($item) && trim((string) ($item['question'] ?? '')) !== '' && trim((string) ($item['answer'] ?? '')) !== '')
+      ->values()
+      ->map(fn ($item, $index) => [
+        'id' => 'home-faq-' . ($index + 1),
+        'number' => $index + 1,
+        'question' => trim((string) $item['question']),
+        'answer' => trim((string) $item['answer']),
+      ]);
+
+    $totalFaqCount = $sanitizedFaqs->count();
+    $featuredFaqs = $sanitizedFaqs->take(5);
+
+    $totalDownloadsCount = \App\Models\Download::where('dinas_id', $dinas->id)
+      ->where('is_active', true)
+      ->count();
+
+    return view('public.landing', array_merge($data, compact(
+      'featuredJenisPerizinan',
+      'totalJenisCount',
+      'featuredFaqs',
+      'totalFaqCount',
+      'totalDownloadsCount'
+    )));
   }
 
-  public function jenisPerizinan()
+  public function jenisPerizinan(Request $request)
   {
     $data = $this->getCommonData();
     if (is_string($data))
@@ -27,36 +64,133 @@ class LandingPageController extends Controller
 
     $dinas = $data['dinas'];
 
-    // Load jenis perizinan aktif beserta syarat-syaratnya dari DB
-    $jenisPerizinanList = \App\Models\JenisPerizinan::where('dinas_id', $dinas->id)
+    // Load seluruh jenis perizinan aktif beserta syarat-syaratnya dari DB (urut kategori lalu nama)
+    $allJenisPerizinan = \App\Models\JenisPerizinan::where('dinas_id', $dinas->id)
       ->where('is_active', true)
       ->with([
         'syarats' => function ($q) {
-          $q->orderBy('is_required', 'desc')->orderBy('id');
-        }
+          $q->orderByDesc('is_required')->orderBy('id');
+        },
       ])
-      ->orderBy('id')
+      ->orderBy('kode')
+      ->orderBy('nama')
       ->get();
 
-    return view('public.jenis_perizinan', array_merge($data, compact('jenisPerizinanList')));
+    $kategoriCounts = $allJenisPerizinan
+      ->groupBy(fn ($jp) => strtoupper(trim((string) ($jp->kode ?: 'LAINNYA'))))
+      ->map(fn ($items) => $items->count())
+      ->sortKeys();
+
+    $activeKategori = strtoupper(trim((string) $request->query('kategori', '')));
+    if ($activeKategori !== '' && !$kategoriCounts->has($activeKategori)) {
+      $activeKategori = '';
+    }
+
+    $searchQuery = trim((string) $request->query('q', ''));
+
+    $jenisPerizinanList = $allJenisPerizinan->filter(function ($jp) use ($activeKategori, $searchQuery) {
+      $kode = strtoupper(trim((string) ($jp->kode ?: 'LAINNYA')));
+      if ($activeKategori !== '' && $kode !== $activeKategori) {
+        return false;
+      }
+
+      if ($searchQuery !== '') {
+        $needle = mb_strtolower($searchQuery);
+        $haystack = mb_strtolower(
+          ($jp->nama ?? '') . ' ' .
+          ($jp->kode ?? '') . ' ' .
+          ($jp->deskripsi ?? '') . ' ' .
+          $jp->syarats->pluck('nama_dokumen')->implode(' ')
+        );
+        return str_contains($haystack, $needle);
+      }
+
+      return true;
+    })->values();
+
+    $totalJenisCount = $allJenisPerizinan->count();
+    $totalDownloadsCount = \App\Models\Download::where('dinas_id', $dinas->id)
+      ->where('is_active', true)
+      ->count();
+
+    return view('public.jenis_perizinan', array_merge($data, compact(
+      'jenisPerizinanList',
+      'totalJenisCount',
+      'kategoriCounts',
+      'activeKategori',
+      'searchQuery',
+      'totalDownloadsCount'
+    )));
   }
 
-  public function faq()
+  public function faq(Request $request)
   {
     $data = $this->getCommonData();
     if (is_string($data))
       return $data;
 
-    return view('public.faq', $data);
+    $dinas = $data['dinas'];
+    $setting = $data['setting'];
+
+    // Bersihkan & normalisasi item FAQ agar aman dari entry kosong/rusak
+    $allFaqs = collect(is_array($setting->faq) ? $setting->faq : [])
+      ->filter(fn ($item) => is_array($item) && trim((string) ($item['question'] ?? '')) !== '' && trim((string) ($item['answer'] ?? '')) !== '')
+      ->values()
+      ->map(function ($item, $index) {
+        return [
+          'id' => 'faq-' . ($index + 1),
+          'number' => $index + 1,
+          'question' => trim((string) $item['question']),
+          'answer' => trim((string) $item['answer']),
+        ];
+      });
+
+    $searchQuery = trim((string) $request->query('q', ''));
+    $faqs = $searchQuery === ''
+      ? $allFaqs
+      : $allFaqs->filter(function ($item) use ($searchQuery) {
+        $needle = mb_strtolower($searchQuery);
+        return str_contains(mb_strtolower($item['question'] . ' ' . $item['answer']), $needle);
+      })->values();
+
+    // Normalisasi nomor WhatsApp Indonesia (08... -> 628...) dan validasi kontak
+    $rawPhone = trim((string) ($setting->contact_phone ?? ''));
+    $digitsPhone = preg_replace('/[^0-9]/', '', $rawPhone) ?? '';
+    $whatsappNumber = null;
+    if (preg_match('/^08[0-9]{8,13}$/', $digitsPhone)) {
+      $whatsappNumber = '62' . substr($digitsPhone, 1);
+    } elseif (preg_match('/^628[0-9]{8,13}$/', $digitsPhone)) {
+      $whatsappNumber = $digitsPhone;
+    }
+
+    $contactEmail = trim((string) ($setting->contact_email ?? ''));
+    $validContactEmail = filter_var($contactEmail, FILTER_VALIDATE_EMAIL) ? $contactEmail : null;
+
+    $totalFaqCount = $allFaqs->count();
+    $totalJenisCount = \App\Models\JenisPerizinan::where('dinas_id', $dinas->id)->where('is_active', true)->count();
+    $totalDownloadsCount = \App\Models\Download::where('dinas_id', $dinas->id)->where('is_active', true)->count();
+
+    return view('public.faq', array_merge($data, compact(
+      'faqs',
+      'allFaqs',
+      'totalFaqCount',
+      'searchQuery',
+      'whatsappNumber',
+      'validContactEmail',
+      'totalJenisCount',
+      'totalDownloadsCount'
+    )));
   }
 
-  public function lacakStatus()
+  public function lacakStatus(Request $request)
   {
     $data = $this->getCommonData();
     if (is_string($data))
       return $data;
 
-    return view('public.track_status', $data);
+    $initialQuery = trim((string) ($request->query('q') ?? $request->query('id') ?? ''));
+
+    return view('public.track_status', array_merge($data, compact('initialQuery')));
   }
 
   public function unduhan()
@@ -85,19 +219,24 @@ class LandingPageController extends Controller
   public function downloadFile($id)
   {
       $download = \App\Models\Download::findOrFail($id);
-      
+
       // Pastikan file tersebut aktif
       if (!$download->is_active) {
           abort(404);
       }
 
-      $filePath = $download->file_path;
-
-      if (!\Illuminate\Support\Facades\Storage::exists($filePath)) {
+      $location = $download->resolveStorageLocation();
+      if (!$location) {
           abort(404, 'File tidak ditemukan.');
       }
 
-      return \Illuminate\Support\Facades\Storage::download($filePath, $download->judul . '.' . pathinfo($filePath, PATHINFO_EXTENSION));
+      /** @var \Illuminate\Filesystem\FilesystemAdapter $disk */
+      $disk = \Illuminate\Support\Facades\Storage::disk($location['disk']);
+
+      return $disk->download(
+          $location['path'],
+          $download->getDownloadFilename()
+      );
   }
 
   private function getCommonData()
@@ -138,7 +277,6 @@ class LandingPageController extends Controller
         ],
         'faq_title' => 'PUSAT PENGETAHUAN',
         'faq_subtitle' => 'Pertanyaan yang Sering Diajukan',
-        'track_placeholder' => 'Masukkan NPSN atau Nama Lembaga...',
         'faq' => [
           [
             'question' => 'Berapa lama waktu proses perizinan baru?',

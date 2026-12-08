@@ -1,41 +1,66 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="id">
 
 <head>
   <meta charset="utf-8" />
   <meta content="width=device-width, initial-scale=1.0" name="viewport" />
   <title>@yield('title', strip_tags($setting->hero_title ?? $dinas->app_name ?? 'Portal Perizinan')) |
-    {{ $dinas->footer_text ?? $dinas->nama ?? 'Official Portal' }}
+    {{ $dinas->footer_text ?? $dinas->nama ?? 'Portal Resmi' }}
   </title>
 
   <!-- Favicon -->
   <link rel="icon" type="image/x-icon"
     href="{{ isset($dinas->logo) ? asset('storage/' . $dinas->logo) : asset('favicon.ico') }}">
 
+  <!-- Canonical & Indexing -->
+  <link rel="canonical" href="{{ url()->current() }}">
+  <meta name="robots" content="index, follow">
+  <meta name="theme-color" content="#0f49bd">
+
   <!-- SEO Meta Tags -->
-  <meta name="description"
-    content="@yield('meta_description', 'Portal Resmi Perizinan PKBM. Layanan terpadu untuk pengajuan dan pemantauan izin operasional lembaga pendidikan.')">
-  <meta name="keywords" content="@yield('meta_keywords', 'perizinan, pkbm, dinas pendidikan, izin operasional')">
+  @php
+    $defaultMetaDesc = 'Portal Resmi Layanan Perizinan ' . ($dinas->nama ?? 'Dinas Pendidikan') . '. Pengajuan, pelacakan status, verifikasi sertifikat QR, dan unduhan panduan izin operasional lembaga pendidikan secara daring.';
+    $defaultOgImage = !empty($setting->hero_image)
+      ? asset('storage/' . $setting->hero_image)
+      : (!empty($dinas->logo) ? asset('storage/' . $dinas->logo) : null);
+  @endphp
+  <meta name="description" content="@yield('meta_description', $defaultMetaDesc)">
+  <meta name="keywords" content="@yield('meta_keywords', 'perizinan online, izin operasional, pkbm, paud, lkp, ' . ($dinas->nama ?? 'dinas pendidikan'))">
   <meta name="author" content="{{ $dinas->nama ?? 'Dinas Pendidikan' }}">
-  <meta property="og:title" content="@yield('title', 'PKBM Licensing Portal')">
-  <meta property="og:description" content="@yield('meta_description', 'Portal Resmi Perizinan PKBM.')">
+
+  <!-- Open Graph / Social -->
+  <meta property="og:locale" content="id_ID">
+  <meta property="og:site_name" content="{{ $dinas->app_name ?? $dinas->nama ?? 'Portal Perizinan' }}">
+  <meta property="og:title" content="@yield('title', strip_tags($setting->hero_title ?? $dinas->app_name ?? 'Portal Perizinan'))">
+  <meta property="og:description" content="@yield('meta_description', $defaultMetaDesc)">
   <meta property="og:type" content="website">
   <meta property="og:url" content="{{ url()->current() }}">
-  @if(isset($dinas->logo))
-    <meta property="og:image" content="{{ asset('storage/' . $dinas->logo) }}">
+  @if($defaultOgImage)
+    <meta property="og:image" content="{{ $defaultOgImage }}">
   @endif
+
+  <!-- Twitter Card -->
+  <meta name="twitter:card" content="{{ $defaultOgImage ? 'summary_large_image' : 'summary' }}">
+  <meta name="twitter:title" content="@yield('title', strip_tags($setting->hero_title ?? $dinas->app_name ?? 'Portal Perizinan'))">
+  <meta name="twitter:description" content="@yield('meta_description', $defaultMetaDesc)">
+  @if($defaultOgImage)
+    <meta name="twitter:image" content="{{ $defaultOgImage }}">
+  @endif
+
+  <!-- Performance Preconnect -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 
   <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css">
-  <link href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@300;400;500;600;700;800;900&amp;display=swap"
+  <link href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500;600;700;800;900&display=swap"
     rel="stylesheet" />
-  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght@100..700,0..1&display=swap"
-    rel="stylesheet" />
-  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap"
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400..700,0..1,0&display=swap"
     rel="stylesheet" />
 
   <!-- AOS Animation -->
   <link href="https://unpkg.com/aos@2.3.1/dist/aos.css" rel="stylesheet">
+  @stack('head')
 
   <script id="tailwind-config">
     tailwind.config = {

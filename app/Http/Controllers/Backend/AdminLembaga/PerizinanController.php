@@ -111,7 +111,7 @@ class PerizinanController extends Controller
   }
 
 
-  public function create()
+  public function create(Request $request)
   {
     $user = Auth::user();
     $lembaga = $user->lembaga;
@@ -165,6 +165,15 @@ class PerizinanController extends Controller
       $recommendedSeksi = 'all';
     }
 
+    $requestedJenisId = (int) $request->query('jenis_perizinan_id', 0);
+    $preselectedJenis = $remainingSlots > 0 && $requestedJenisId > 0
+      ? $jenisPerizinans->firstWhere('id', $requestedJenisId)
+      : null;
+    $preselectedJenisId = $preselectedJenis?->id;
+    if ($preselectedJenis && $recommendedSeksi !== 'all' && $preselectedJenis->resolved_seksi !== $recommendedSeksi) {
+      $recommendedSeksi = 'all';
+    }
+
     return view('backend.admin_lembaga.perizinan.create', compact(
       'lembaga',
       'jenisPerizinans',
@@ -173,7 +182,8 @@ class PerizinanController extends Controller
       'remainingSlots',
       'activeJenisIds',
       'seksiCounts',
-      'recommendedSeksi'
+      'recommendedSeksi',
+      'preselectedJenisId'
     ));
   }
 

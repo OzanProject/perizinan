@@ -36,11 +36,15 @@ class UserController extends Controller
         }
 
         if ($request->filled('search')) {
-            $search = trim((string) $request->search);
+            $search = trim((string) $request->input('search'));
             $query->where(function ($q) use ($search) {
                 $q->where('name', 'like', '%' . $search . '%')
                     ->orWhere('email', 'like', '%' . $search . '%')
-                    ->orWhere('nip', 'like', '%' . $search . '%');
+                    ->orWhere('nip', 'like', '%' . $search . '%')
+                    ->orWhereHas('lembaga', function ($ql) use ($search) {
+                        $ql->where('nama_lembaga', 'like', '%' . $search . '%')
+                            ->orWhere('npsn', 'like', '%' . $search . '%');
+                    });
             });
         }
 
@@ -62,7 +66,13 @@ class UserController extends Controller
             )->orderBy('users.created_at', 'desc'),
         };
 
-        $users = $query->paginate(10)->withQueryString();
+        $allowedPerPage = [10, 25, 50, 100];
+        $perPage = (int) $request->input('per_page', 10);
+        if (!in_array($perPage, $allowedPerPage, true)) {
+            $perPage = 10;
+        }
+
+        $users = $query->paginate($perPage)->withQueryString();
 
         $roles = Role::whereIn('name', ['super_admin', 'verifikator', 'head_of_dept', 'admin_lembaga', 'bidang_dikmas', 'bidang_paud'])->get();
 
@@ -74,7 +84,7 @@ class UserController extends Controller
             ->orderBy('nama_lembaga')
             ->get();
 
-        return view('backend.super_admin.users.index', compact('users', 'roles', 'lembagas', 'sort'));
+        return view('backend.super_admin.users.index', compact('users', 'roles', 'lembagas', 'sort', 'perPage'));
     }
 
     public function store(Request $request)

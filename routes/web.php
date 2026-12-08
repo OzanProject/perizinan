@@ -9,7 +9,9 @@ Route::get('/faq', [\App\Http\Controllers\Public\LandingPageController::class, '
 Route::get('/lacak-status', [\App\Http\Controllers\Public\LandingPageController::class, 'lacakStatus'])->name('landing.track');
 Route::get('/unduhan', [\App\Http\Controllers\Public\LandingPageController::class, 'unduhan'])->name('landing.unduhan');
 Route::get('/unduhan/file/{id}', [\App\Http\Controllers\Public\LandingPageController::class, 'downloadFile'])->name('landing.unduhan.file');
-Route::get('/track', [\App\Http\Controllers\Public\TrackingController::class, 'track'])->name('track.check');
+Route::get('/track', [\App\Http\Controllers\Public\TrackingController::class, 'track'])
+    ->middleware('throttle:30,1')
+    ->name('track.check');
 
 // Public Verification Route (Anti-Tamper & Immutable)
 Route::get('/verify/{hash}', [\App\Http\Controllers\Public\VerificationController::class, 'verify'])->name('perizinan.verify');
@@ -145,6 +147,7 @@ Route::middleware('auth')->group(function () {
             Route::get('/landing-page', [\App\Http\Controllers\Backend\SuperAdmin\LandingPageController::class, 'index'])->name('landing_page.index');
             Route::post('/landing-page', [\App\Http\Controllers\Backend\SuperAdmin\LandingPageController::class, 'update'])->name('landing_page.update');
 
+            Route::get('downloads/{download}/download', [\App\Http\Controllers\Backend\SuperAdmin\DownloadController::class, 'download'])->name('downloads.download');
             Route::resource('downloads', \App\Http\Controllers\Backend\SuperAdmin\DownloadController::class)->except('show');
         });
     });

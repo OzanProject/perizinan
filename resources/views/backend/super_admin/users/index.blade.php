@@ -19,17 +19,17 @@
       <div class="card-body">
         <form action="{{ route('super_admin.users.index') }}" method="GET">
           <div class="row align-items-end">
-            <div class="col-md-3 form-group mb-md-0">
+            <div class="col-lg-3 col-md-6 form-group mb-2 mb-lg-0">
               <label class="small font-weight-bold text-muted text-uppercase">Cari User</label>
               <div class="input-group input-group-sm">
                 <div class="input-group-prepend">
                   <span class="input-group-text bg-white border-right-0"><i class="fas fa-search text-muted"></i></span>
                 </div>
                 <input type="text" name="search" value="{{ request('search') }}" class="form-control border-left-0"
-                  placeholder="Nama, Email, atau NIP...">
+                  placeholder="Nama, Email, NIP, atau Lembaga...">
               </div>
             </div>
-            <div class="col-md-2 form-group mb-md-0">
+            <div class="col-lg-2 col-md-3 form-group mb-2 mb-lg-0">
               <label class="small font-weight-bold text-muted text-uppercase">Filter Role</label>
               <select name="role" class="form-control form-control-sm">
                 <option value="">Semua Role</option>
@@ -40,7 +40,7 @@
                 @endforeach
               </select>
             </div>
-            <div class="col-md-2 form-group mb-md-0">
+            <div class="col-lg-2 col-md-3 form-group mb-2 mb-lg-0">
               <label class="small font-weight-bold text-muted text-uppercase">Status Akun</label>
               <select name="status" class="form-control form-control-sm">
                 <option value="">Semua Status</option>
@@ -48,7 +48,7 @@
                 <option value="Non-Aktif" {{ request('status') == 'Non-Aktif' ? 'selected' : '' }}>Non-Aktif</option>
               </select>
             </div>
-            <div class="col-md-2 form-group mb-md-0">
+            <div class="col-lg-2 col-md-5 form-group mb-2 mb-lg-0">
               <label class="small font-weight-bold text-muted text-uppercase">Urutkan</label>
               <select name="sort" class="form-control form-control-sm">
                 <option value="default" {{ ($sort ?? 'default') === 'default' ? 'selected' : '' }}>Prioritas Role</option>
@@ -58,10 +58,20 @@
                 <option value="terlama" {{ ($sort ?? '') === 'terlama' ? 'selected' : '' }}>Terlama</option>
               </select>
             </div>
-            <div class="col-md-3 d-flex">
-              <a href="{{ route('super_admin.users.index') }}"
-                class="btn btn-default btn-sm shadow-sm flex-fill mr-2">Reset</a>
-              <button type="submit" class="btn btn-primary btn-sm shadow-sm flex-fill font-weight-bold">Terapkan</button>
+            <div class="col-lg-3 col-md-7 form-group mb-0">
+              <label class="small font-weight-bold text-muted text-uppercase">Tampilkan &amp; Aksi</label>
+              <div class="d-flex" style="gap: 4px;">
+                <select name="per_page" class="form-control form-control-sm" style="max-width: 78px;" title="Data per halaman" onchange="this.form.submit()">
+                  @foreach([10, 25, 50, 100] as $pp)
+                    <option value="{{ $pp }}" {{ (int) ($perPage ?? 10) === $pp ? 'selected' : '' }}>{{ $pp }}</option>
+                  @endforeach
+                </select>
+                <button type="submit" class="btn btn-primary btn-sm shadow-sm flex-fill font-weight-bold">Terapkan</button>
+                <a href="{{ route('super_admin.users.index') }}"
+                  class="btn btn-default btn-sm shadow-sm" title="Reset Filter">
+                  <i class="fas fa-undo"></i>
+                </a>
+              </div>
             </div>
           </div>
         </form>
@@ -90,17 +100,23 @@
             <tbody>
               @forelse($users as $index => $user)
                 <tr>
-                  <td class="text-center align-middle">{{ $users->firstItem() + $index }}</td>
+                  <td class="text-center align-middle">{{ ($users->firstItem() ?? 0) + $index }}</td>
                   <td class="align-middle">
                     <div class="d-flex align-items-center">
                       <div
-                        class="bg-primary-soft text-primary rounded d-flex align-items-center justify-content-center mr-3 font-weight-bold"
+                        class="bg-primary-soft text-primary rounded d-flex align-items-center justify-content-center mr-3 font-weight-bold flex-shrink-0"
                         style="width: 35px; height: 35px; background-color: rgba(0,123,255,0.1);">
                         {{ collect(explode(' ', $user->name))->take(2)->map(fn($n) => substr($n, 0, 1))->join('') }}
                       </div>
                       <div>
                         <div class="font-weight-bold text-dark">{{ $user->name }}</div>
-                        <div class="extra-small text-muted font-italic">NIP: {{ $user->nip ?? '-' }}</div>
+                        <div class="extra-small text-muted">
+                          NIP: {{ $user->nip ?? '-' }}
+                          @if($user->lembaga)
+                            <span class="mx-1">&bull;</span>
+                            <span class="text-primary font-weight-bold"><i class="fas fa-school mr-1"></i>{{ $user->lembaga->nama_lembaga }}</span>
+                          @endif
+                        </div>
                       </div>
                     </div>
                   </td>
@@ -153,11 +169,16 @@
           </table>
         </div>
       </div>
-      @if($users->hasPages())
-        <div class="card-footer bg-white border-top">
-          {{ $users->appends(request()->query())->links('pagination::bootstrap-4') }}
+      <div class="card-footer bg-white border-top">
+        <div class="d-flex flex-column flex-md-row justify-content-between align-items-center">
+          <small class="text-muted mb-2 mb-md-0">
+            Menampilkan <b>{{ $users->firstItem() ?? 0 }}</b> - <b>{{ $users->lastItem() ?? 0 }}</b> dari <b>{{ $users->total() }}</b> user
+          </small>
+          <div>
+            {{ $users->links('pagination::bootstrap-4') }}
+          </div>
         </div>
-      @endif
+      </div>
     </div>
   </div>
 
@@ -382,7 +403,7 @@
             let exists = Array.from(select.options).some(opt => opt.value == lembagaId);
             if (!exists) {
               @if(request('lembaga_id'))
-                @php $l = \App\Models\Lembaga::find(request('lembaga_id')); @endphp
+                @php $l = \App\Models\Lembaga::where('dinas_id', Auth::user()->dinas_id)->find(request('lembaga_id')); @endphp
                 @if($l)
                   const opt = document.createElement('option');
                   opt.value = "{{ $l->id }}";

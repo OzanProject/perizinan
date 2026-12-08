@@ -4,7 +4,8 @@
 
 @section('content')
   @php
-    $oldSelected = array_map('intval', (array) old('jenis_perizinan_ids', []));
+    $defaultSelected = !empty($preselectedJenisId) ? [(int) $preselectedJenisId] : [];
+    $oldSelected = array_map('intval', (array) old('jenis_perizinan_ids', $defaultSelected));
     $quotaFull = ($remainingSlots ?? 3) <= 0;
   @endphp
 

@@ -36,22 +36,29 @@
         href="{{ route('landing.track') }}">Lacak Pengajuan</a>
     </nav>
   </div>
-  <div class="flex flex-1 justify-end gap-4 items-center">
-    @if($setting->show_login_button)
+  <div class="flex flex-1 justify-end gap-3 items-center">
+    @auth
+      <a href="{{ route('dashboard') }}"
+        class="hidden sm:inline-flex items-center justify-center gap-2 rounded-2xl h-11 px-5 bg-primary text-white text-sm font-black shadow-lg shadow-primary/25 hover:bg-primary/90 transition-all">
+        <span class="material-symbols-outlined text-lg">dashboard</span>
+        Dashboard
+      </a>
+    @elseif($setting->show_login_button)
       <a href="{{ route('login') }}"
-        class="hidden sm:flex items-center justify-center text-slate-600 dark:text-slate-400 text-sm font-bold hover:text-primary transition-all">
+        class="hidden sm:flex items-center justify-center text-slate-600 dark:text-slate-400 text-sm font-bold hover:text-primary transition-all px-2">
         Masuk
       </a>
-      <a href="{{ route('register') }}"
-        class="hidden sm:flex min-w-[120px] cursor-pointer items-center justify-center rounded-2xl h-11 px-6 bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-sm font-black shadow-xl hover:bg-primary hover:text-white dark:hover:bg-primary dark:hover:text-white transition-all transform hover:-translate-y-0.5 active:translate-y-0">
-        Daftar Akun
-      </a>
-    @endif
-    <button id="mobile-menu-trigger"
+      @if(Route::has('register'))
+        <a href="{{ route('register') }}"
+          class="hidden sm:flex min-w-[120px] cursor-pointer items-center justify-center rounded-2xl h-11 px-6 bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-sm font-black shadow-xl hover:bg-primary hover:text-white dark:hover:bg-primary dark:hover:text-white transition-all transform hover:-translate-y-0.5 active:translate-y-0">
+          Daftar Akun
+        </a>
+      @endif
+    @endauth
+    <button type="button" id="mobile-menu-trigger" aria-label="Buka menu navigasi" aria-expanded="false" aria-controls="mobile-menu-content"
       class="xl:hidden size-11 flex items-center justify-center bg-white dark:bg-slate-800 rounded-2xl shadow-md border border-slate-100 dark:border-slate-700 text-slate-700 dark:text-slate-300">
       <span class="material-symbols-outlined">menu</span>
     </button>
-  </div>
   </div>
 </header>
 
@@ -66,7 +73,7 @@
       <h2 class="text-slate-900 dark:text-slate-100 text-xl font-black leading-tight tracking-tighter">Menu Utama</h2>
       <p class="text-[10px] uppercase tracking-widest font-black text-slate-400">Navigasi Portal</p>
     </div>
-    <button id="mobile-menu-close"
+    <button type="button" id="mobile-menu-close" aria-label="Tutup menu navigasi"
       class="size-10 flex items-center justify-center bg-slate-50 dark:bg-slate-800 rounded-xl">
       <span class="material-symbols-outlined text-slate-500">close</span>
     </button>
@@ -93,17 +100,25 @@
       Lacak Status <span class="material-symbols-outlined text-slate-400">chevron_right</span>
     </a>
   </nav>
-  <div class="mt-auto pt-8 border-t border-slate-100 dark:border-slate-800 flex flex-col gap-4">
-    @if($setting->show_login_button)
+  <div class="mt-auto pt-8 border-t border-slate-100 dark:border-slate-800 flex flex-col gap-3">
+    @auth
+      <a href="{{ route('dashboard') }}"
+        class="w-full flex items-center justify-center gap-2 h-13 py-3.5 bg-primary text-white font-black rounded-2xl shadow-lg shadow-primary/20">
+        <span class="material-symbols-outlined text-lg">dashboard</span>
+        Buka Dashboard
+      </a>
+    @elseif($setting->show_login_button)
       <a href="{{ route('login') }}"
-        class="w-full flex items-center justify-center h-14 border-2 border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-black rounded-2xl">
+        class="w-full flex items-center justify-center h-12 border-2 border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-black rounded-2xl">
         Masuk
       </a>
-      <a href="{{ route('register') }}"
-        class="w-full flex items-center justify-center h-14 bg-primary text-white font-black rounded-2xl shadow-lg shadow-primary/20">
-        Daftar Akun
-      </a>
-    @endif
+      @if(Route::has('register'))
+        <a href="{{ route('register') }}"
+          class="w-full flex items-center justify-center h-12 bg-primary text-white font-black rounded-2xl shadow-lg shadow-primary/20">
+          Daftar Akun
+        </a>
+      @endif
+    @endauth
     <p class="text-center text-[10px] text-slate-400 uppercase font-bold tracking-widest mt-2">© {{ date('Y') }}
       {{ $dinas->nama }}
     </p>
@@ -138,6 +153,7 @@
           overlay.classList.remove('opacity-0', 'pointer-events-none');
           content.classList.remove('translate-x-full');
           document.body.classList.add('overflow-hidden');
+          if (trigger) trigger.setAttribute('aria-expanded', 'true');
         }
       };
 
@@ -146,12 +162,16 @@
           overlay.classList.add('opacity-0', 'pointer-events-none');
           content.classList.add('translate-x-full');
           document.body.classList.remove('overflow-hidden');
+          if (trigger) trigger.setAttribute('aria-expanded', 'false');
         }
       };
 
       if (trigger) trigger.addEventListener('click', openMenu);
       if (close) close.addEventListener('click', closeMenu);
       if (overlay) overlay.addEventListener('click', closeMenu);
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') closeMenu();
+      });
     });
   </script>
 @endpush

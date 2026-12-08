@@ -27,7 +27,7 @@
           {{ $setting->footer_description ?? 'Portal Informasi Perizinan PKBM Terpadu. Memastikan keunggulan pendidikan melalui layanan perizinan yang transparan dan mudah diakses.' }}
         </p>
         <div class="flex flex-wrap gap-3">
-          @if($setting->contact_email)
+          @if(!empty($setting->contact_email) && filter_var($setting->contact_email, FILTER_VALIDATE_EMAIL))
             <a href="mailto:{{ $setting->contact_email }}" title="Email"
               class="size-11 rounded-2xl bg-slate-800/50 border border-slate-700/50 flex items-center justify-center hover:bg-primary hover:text-white transition-all duration-300 group">
               <span class="material-symbols-outlined text-xl group-hover:scale-110 transition-transform">mail</span>
@@ -80,6 +80,9 @@
             <li><a class="hover:text-primary transition-colors flex items-center gap-2 group"
                 href="{{ route('landing.faq') }}"><span
                   class="size-1 bg-slate-700 group-hover:bg-primary transition-colors"></span> FAQ</a></li>
+            <li><a class="hover:text-primary transition-colors flex items-center gap-2 group"
+                href="{{ route('landing.unduhan') }}"><span
+                  class="size-1 bg-slate-700 group-hover:bg-primary transition-colors"></span> Unduhan</a></li>
             <li><a class="hover:text-primary transition-colors flex items-center gap-2 group"
                 href="{{ route('landing.track') }}"><span
                   class="size-1 bg-slate-700 group-hover:bg-primary transition-colors"></span> Lacak Status</a></li>
@@ -140,7 +143,7 @@
       </div>
       <div class="flex gap-10">
         <a class="text-[10px] uppercase font-black tracking-[0.2em] hover:text-white transition-colors flex items-center gap-2 group"
-          href="https://www.ozanproject.site/" target="_blank">
+          href="https://www.ozanproject.site/" target="_blank" rel="noopener noreferrer">
           <span class="text-slate-600 group-hover:text-primary transition-colors">Developed by</span>
           Ozan Project
         </a>
